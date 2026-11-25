@@ -4,6 +4,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <sys/file.h>
 #import <fcntl.h>
+#include <string.h>
+#include <unistd.h>
 #import <dispatch/dispatch.h>
 
 static const CGFloat kPanelWidth = 1160.0;
@@ -121,6 +123,8 @@ static void HubLog(NSString *format, ...) {
 @property (nonatomic, assign) CGFloat handleScale;
 /// 网格图标缩放：0.65（小）…1.0（默认）…1.6（大），滑轨调节
 @property (nonatomic, assign) CGFloat iconScale;
+/// 测试专用：把 store.json 指到别处（nil = 默认 Application Support）
+@property (nonatomic, copy) NSString *storePathOverride;
 + (instancetype)shared;
 - (NSMutableDictionary *)currentWorkspace;
 - (NSArray<NSDictionary *> *)currentItems;
@@ -138,6 +142,8 @@ static void HubLog(NSString *format, ...) {
 - (NSInteger)addWorkspaceWithFolder:(NSString *)folderPath;
 - (BOOL)removeWorkspaceAtIndex:(NSInteger)index;
 - (BOOL)renameWorkspaceAtIndex:(NSInteger)index toName:(NSString *)name;
+/// 测试专用：用指定路径新建实例（nil = 默认路径）
+- (instancetype)initWithStorePath:(NSString *)path;
 @end
 
 @implementation Store
@@ -152,8 +158,13 @@ static void HubLog(NSString *format, ...) {
 }
 
 - (instancetype)init {
+    return [self initWithStorePath:nil];
+}
+
+- (instancetype)initWithStorePath:(NSString *)path {
     self = [super init];
     if (self) {
+        _storePathOverride = [path copy];
         _workspaces = [NSMutableArray array];
         _currentIndex = 0;
         _middleClickEnabled = YES;
@@ -172,6 +183,11 @@ static void HubLog(NSString *format, ...) {
 }
 
 - (NSString *)storePath {
+    if (_storePathOverride.length > 0) {
+        NSString *dir = [_storePathOverride stringByDeletingLastPathComponent];
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        return _storePathOverride;
+    }
     NSString *base = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
     NSString *dir = [base stringByAppendingPathComponent:@"HolderGent"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -4254,9 +4270,74 @@ static const CFTimeInterval kHotCornerDwell = 0.18;  // 停留多久才算「到
 
 @end
 
+
+#pragma mark - Self Test（期 0 安全网，只走临时目录，不碰真实 store.json）
+
+static int HGStoreSelfTest(void) {
+    @autoreleasepool {
+        NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"holdergent-selftest-%d", getpid()]];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        [fm removeItemAtPath:dir error:NULL];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *storeFile = [dir stringByAppendingPathComponent:@"store.json"];
+
+        int failures = 0;
+#define HG_CHECK(cond, label) do { \
+    if (!(cond)) { printf("\u2717 %s\n", label); failures++; } \
+    else { printf("\u2713 %s\n", label); } \
+} while (0)
+
+        Store *st = [[Store alloc] initWithStorePath:storeFile];
+        NSUInteger defaultCount = [[Store defaultWorkspaces] count];
+        HG_CHECK(st.workspaces.count == defaultCount, "全新 store 载入默认分类");
+        HG_CHECK(st.currentIndex == 0, "currentIndex 从 0 开始");
+        HG_CHECK(st.hotKeyCode == (UInt32)kVK_DownArrow, "默认快捷键 keyCode");
+        HG_CHECK(st.preferredWidth == 0 && st.preferredHeight == 0, "默认尺寸 0（自适应）");
+        HG_CHECK(st.leftHandleEnabled && st.doubleTapOptionEnabled, "默认开关保持开启");
+
+        NSInteger newIdx = [st addWorkspaceNamed:@"自检分类"];
+        HG_CHECK(newIdx == (NSInteger)st.workspaces.count - 1, "新建分类追加到末尾");
+        HG_CHECK([st.workspaces[newIdx][@"name"] isEqualToString:@"自检分类"], "新分类名字正确");
+        HG_CHECK([st renameWorkspaceAtIndex:newIdx toName:@"改名分类"], "重命名返回 YES");
+        HG_CHECK([st.workspaces[newIdx][@"name"] isEqualToString:@"改名分类"], "重命名生效");
+        HG_CHECK(![st renameWorkspaceAtIndex:newIdx toName:@""], "空名字被拒绝");
+        HG_CHECK(![st removeWorkspaceAtIndex:1000], "越界删除返回 NO");
+
+        NSString *f1 = [dir stringByAppendingPathComponent:@"a.txt"];
+        NSString *f2 = [dir stringByAppendingPathComponent:@"b.txt"];
+        [@"a" writeToFile:f1 atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [@"b" writeToFile:f2 atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [st addURLs:@[[NSURL fileURLWithPath:f1], [NSURL fileURLWithPath:f2]]];
+        HG_CHECK(st.currentItems.count == 2, "拖入两个文件后条目为 2");
+        HG_CHECK(st.currentItems.firstObject[@"id"] != nil, "条目带 id");
+
+        NSString *victim = st.currentItems.firstObject[@"id"];
+        [st removeItemWithID:victim];
+        HG_CHECK(st.currentItems.count == 1, "移除一条后剩 1");
+
+        [st clearCurrent];
+        HG_CHECK(st.currentItems.count == 0, "清空后为 0");
+
+        [st save];
+        HG_CHECK([fm fileExistsAtPath:storeFile], "save 写出 store.json");
+
+        Store *reloaded = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK(reloaded.workspaces.count == st.workspaces.count, "重新载入分类数量一致");
+        HG_CHECK([reloaded.workspaces[newIdx][@"name"] isEqualToString:@"改名分类"], "重新载入保留分类名");
+
+        [fm removeItemAtPath:dir error:NULL];
+        printf("== %s：%d 项失败 ==\n", failures == 0 ? "通过" : "失败", failures);
+        return failures == 0 ? 0 : 1;
+    }
+}
+
 #pragma mark - Main
 
 int main(int argc, const char *argv[]) {
+    if (argc > 1 && strcmp(argv[1], "--selftest") == 0) {
+        return HGStoreSelfTest();
+    }
     @autoreleasepool {
         NSString *lockPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"com.wilkins.holdergent.lock"];
         int lockFD = open(lockPath.fileSystemRepresentation, O_CREAT | O_RDWR, 0644);
