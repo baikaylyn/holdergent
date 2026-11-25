@@ -2,3 +2,4 @@
 build/
 *.dmg
 AGENTS.md??????
+tests/out/

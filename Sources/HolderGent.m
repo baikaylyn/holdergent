@@ -3429,6 +3429,8 @@ static HubHandleMetrics HubHandleMetricsForScale(CGFloat scale) {
 /// ⌥ 拖动角标改大小：实时回调新的 scale（0.7…1.8）
 @property (nonatomic, copy) void (^onScaleChange)(CGFloat scale);
 @property (nonatomic, assign) CGFloat handleScale;
+/// 测试专用：强制悬停态，供离屏渲染金标
+- (void)setHoveredForTest:(BOOL)hovered;
 @end
 
 @implementation LeftHandleView {
@@ -3453,6 +3455,11 @@ static HubHandleMetrics HubHandleMetricsForScale(CGFloat scale) {
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+
+- (void)setHoveredForTest:(BOOL)hovered {
+    _hovered = hovered;
+    [self setNeedsDisplay:YES];
+}
 
 - (void)mouseEntered:(NSEvent *)event {
     _hovered = YES;
@@ -4332,11 +4339,133 @@ static int HGStoreSelfTest(void) {
     }
 }
 
+
+#pragma mark - 角标金标渲染（期 0，离屏只读）
+
+@interface HUBSheetCanvas : NSView
+@end
+@implementation HUBSheetCanvas
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    [[NSColor colorWithSRGBRed:0.13 green:0.13 blue:0.145 alpha:1.0] setFill];
+    NSRectFill(self.bounds);
+}
+@end
+
+static NSBitmapImageRep *HUBRepFromView(NSView *view, NSSize size) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)size.width
+                      pixelsHigh:(NSInteger)size.height bitsPerSample:8
+                   samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                  colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [view setFrame:NSMakeRect(0, 0, size.width, size.height)];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    return rep;
+}
+
+static double HUBInkRatioAbove(NSBitmapImageRep *rep, int minAlpha) {
+    if (!rep) return 0.0;
+    NSInteger w = rep.pixelsWide, h = rep.pixelsHigh;
+    unsigned char *px = rep.bitmapData;
+    NSInteger bpr = rep.bytesPerRow;
+    long inked = 0, total = (long)w * h;
+    for (NSInteger y = 0; y < h; y++) {
+        unsigned char *row = px + y * bpr;
+        for (NSInteger x = 0; x < w; x++) {
+            if (row[x * 4 + 3] > minAlpha) inked++;
+        }
+    }
+    return total ? (double)inked / (double)total : 0.0;
+}
+
+static NSString *HUBSignature(NSBitmapImageRep *rep) {
+    if (!rep) return @"nil";
+    NSInteger w = rep.pixelsWide, h = rep.pixelsHigh;
+    unsigned char *px = rep.bitmapData;
+    NSInteger bpr = rep.bytesPerRow;
+    uint64_t hash = 1469598103934665603ULL;
+    for (NSInteger y = 0; y < h; y++) {
+        unsigned char *row = px + y * bpr;
+        for (NSInteger x = 0; x < w * 4; x++) {
+            hash ^= row[x];
+            hash *= 1099511628211ULL;
+        }
+    }
+    return [NSString stringWithFormat:@"%016llx", (unsigned long long)hash];
+}
+
+static LeftHandleView *HUBMakeHandle(CGFloat scale, BOOL hovered) {
+    HubHandleMetrics m = HubHandleMetricsForScale(scale);
+    LeftHandleView *v = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, m.box, m.box)];
+    v.handleScale = scale;
+    v.isOpenProvider = ^BOOL { return NO; };
+    if (hovered) [v setHoveredForTest:YES];
+    return v;
+}
+
+static int HUBRenderHandleSheet(NSString *path) {
+    @autoreleasepool {
+        int failures = 0;
+#define HUB_CHECK(cond, label) do { \
+    if (!(cond)) { printf("\u2717 %s\n", label); failures++; } \
+    else { printf("\u2713 %s\n", label); } \
+} while (0)
+
+        HubHandleMetrics m10 = HubHandleMetricsForScale(1.0);
+        HubHandleMetrics m16 = HubHandleMetricsForScale(1.6);
+        HubHandleMetrics m07 = HubHandleMetricsForScale(0.7);
+        HUB_CHECK(m10.thickness >= 5.0 && m10.arm >= 56.0, "1.0 档臂粗/臂长下限");
+        HUB_CHECK(m16.box > m10.box, "1.6 档比 1.0 档更大");
+        HUB_CHECK(m07.box < m10.box, "0.7 档比 1.0 档更小");
+        HUB_CHECK(m07.thickness >= 5.0 && m07.thickness <= m10.thickness, "0.7 档臂粗不小于下限且不大于 1.0 档");
+
+        LeftHandleView *normal = HUBMakeHandle(1.0, NO);
+        LeftHandleView *hover = HUBMakeHandle(1.0, YES);
+        LeftHandleView *big = HUBMakeHandle(1.6, YES);
+
+        NSBitmapImageRep *rn = HUBRepFromView(normal, NSMakeSize(m10.box, m10.box));
+        NSBitmapImageRep *rh = HUBRepFromView(hover, NSMakeSize(m10.box, m10.box));
+        NSBitmapImageRep *rb = HUBRepFromView(big, NSMakeSize(m16.box, m16.box));
+
+        HUB_CHECK(HUBInkRatioAbove(rn, 20) > 0.01, "1.0 常态角标有绘制");
+        HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rh)], "悬停态与常态不同");
+        HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rb)], "1.6 档与 1.0 档不同");
+
+        if (path.length > 0) {
+            CGFloat W = 540, H = 220;
+            NSView *canvas = [[HUBSheetCanvas alloc] initWithFrame:NSMakeRect(0, 0, W, H)];
+            CGFloat x = 20;
+            for (LeftHandleView *v in @[normal, hover, big]) {
+                NSRect f = v.frame;
+                f.origin = NSMakePoint(x, H - NSHeight(f) - 20);
+                v.frame = f;
+                [canvas addSubview:v];
+                x += NSWidth(f) + 30;
+            }
+            NSBitmapImageRep *rc = HUBRepFromView(canvas, NSMakeSize(W, H));
+            NSData *png = [rc representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            HUB_CHECK([png writeToFile:path atomically:YES], "角标金标写盘成功");
+        }
+
+        printf("== %s：%d 项失败 ==\n", failures == 0 ? "通过" : "失败", failures);
+        return failures == 0 ? 0 : 1;
+    }
+}
+
 #pragma mark - Main
 
 int main(int argc, const char *argv[]) {
     if (argc > 1 && strcmp(argv[1], "--selftest") == 0) {
-        return HGStoreSelfTest();
+        int failures = HGStoreSelfTest();
+        if (argc > 2) {
+            NSString *path = [NSString stringWithUTF8String:argv[2]];
+            failures += HUBRenderHandleSheet(path);
+        }
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 1 && strcmp(argv[1], "--render-handle") == 0) {
+        NSString *path = (argc > 2) ? [NSString stringWithUTF8String:argv[2]] : nil;
+        return HUBRenderHandleSheet(path);
     }
     @autoreleasepool {
         NSString *lockPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"com.wilkins.holdergent.lock"];
