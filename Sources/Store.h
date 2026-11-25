@@ -1,0 +1,53 @@
+#pragma once
+
+#import "HGCommon.h"
+
+@interface Store : NSObject
+@property (nonatomic, strong) NSMutableArray<NSMutableDictionary *> *workspaces;
+@property (nonatomic, assign) NSInteger currentIndex;
+@property (nonatomic, assign) BOOL middleClickEnabled;
+@property (nonatomic, assign) BOOL requiresOption;
+/// 用户手动拖拽后的窗口尺寸；0 表示按内容自适应
+@property (nonatomic, assign) CGFloat preferredWidth;
+@property (nonatomic, assign) CGFloat preferredHeight;
+/// 呼出快捷键（Carbon keyCode + 修饰符）
+@property (nonatomic, assign) UInt32 hotKeyCode;
+@property (nonatomic, assign) UInt32 hotKeyModifiers;
+/// 双击 ⌥ 呼出（无需组合键）
+@property (nonatomic, assign) BOOL doubleTapOptionEnabled;
+/// 左侧把手（拖出抽屉）
+@property (nonatomic, assign) BOOL leftHandleEnabled;
+/// 左下角呼出方式：0=点击 L 形角标（默认），1=鼠标滑到左下角（触发角）
+/// 两者在同一物理位置，互斥单选；拖动角标拉抽屉与 ⌥ 缩放不受此值影响
+@property (nonatomic, assign) NSInteger cornerActivationMode;
+/// 左下角触发开关（保留字段兼容老 store；实际生效与否看 cornerActivationMode）
+@property (nonatomic, assign) BOOL hotCornerEnabled;
+/// 左下角 L 形角标的缩放（0.7…1.8），⌥ 拖动角标或菜单档位调整
+@property (nonatomic, assign) CGFloat handleScale;
+/// 网格图标缩放：0.65（小）…1.0（默认）…1.6（大），滑轨调节
+@property (nonatomic, assign) CGFloat iconScale;
+/// 测试专用：把 store.json 指到别处（nil = 默认 Application Support）
+@property (nonatomic, copy) NSString *storePathOverride;
++ (instancetype)shared;
+/// 首次启动的默认分类（自检也用）
++ (NSMutableArray<NSMutableDictionary *> *)defaultWorkspaces;
+- (NSMutableDictionary *)currentWorkspace;
+- (NSArray<NSDictionary *> *)currentItems;
+- (void)addURLs:(NSArray<NSURL *> *)urls;
+- (void)addURLs:(NSArray<NSURL *> *)urls toIndex:(NSInteger)index;
+- (void)addURLs:(NSArray<NSURL *> *)urls toIndex:(NSInteger)index silently:(BOOL)silently;
+- (void)removeItemWithID:(NSString *)identifier;
+- (void)removeItemWithID:(NSString *)identifier fromIndex:(NSInteger)index;
+- (void)clearCurrent;
+- (void)save;
+- (void)revealStoreFile;
+/// 新建工作空间（追加到末尾并切过去），返回新下标
+- (NSInteger)addWorkspaceNamed:(NSString *)name;
+/// 用一个现有文件夹当分类：标签名取文件夹名，网格直接展示该文件夹内容
+- (NSInteger)addWorkspaceWithFolder:(NSString *)folderPath;
+- (BOOL)removeWorkspaceAtIndex:(NSInteger)index;
+- (BOOL)renameWorkspaceAtIndex:(NSInteger)index toName:(NSString *)name;
+/// 测试专用：用指定路径新建实例（nil = 默认路径）
+- (instancetype)initWithStorePath:(NSString *)path;
+@end
+

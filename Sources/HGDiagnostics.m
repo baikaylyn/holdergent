@@ -1,0 +1,181 @@
+// 由 Sources/HolderGent.m 拆出（期 2，2026-11-25）。逻辑逐行搬运，仅换文件。
+
+#import "HGDiagnostics.h"
+#import "HGCommon.h"
+#import "Store.h"
+#import "LeftHandleView.h"
+
+
+#pragma mark - Self Test（期 0 安全网，只走临时目录，不碰真实 store.json）
+
+int HGStoreSelfTest(void) {
+    @autoreleasepool {
+        NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"holdergent-selftest-%d", getpid()]];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        [fm removeItemAtPath:dir error:NULL];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *storeFile = [dir stringByAppendingPathComponent:@"store.json"];
+
+        int failures = 0;
+#define HG_CHECK(cond, label) do { \
+    if (!(cond)) { printf("\u2717 %s\n", label); failures++; } \
+    else { printf("\u2713 %s\n", label); } \
+} while (0)
+
+        Store *st = [[Store alloc] initWithStorePath:storeFile];
+        NSUInteger defaultCount = [[Store defaultWorkspaces] count];
+        HG_CHECK(st.workspaces.count == defaultCount, "全新 store 载入默认分类");
+        HG_CHECK(st.currentIndex == 0, "currentIndex 从 0 开始");
+        HG_CHECK(st.hotKeyCode == (UInt32)kVK_DownArrow, "默认快捷键 keyCode");
+        HG_CHECK(st.preferredWidth == 0 && st.preferredHeight == 0, "默认尺寸 0（自适应）");
+        HG_CHECK(st.leftHandleEnabled && st.doubleTapOptionEnabled, "默认开关保持开启");
+
+        NSInteger newIdx = [st addWorkspaceNamed:@"自检分类"];
+        HG_CHECK(newIdx == (NSInteger)st.workspaces.count - 1, "新建分类追加到末尾");
+        HG_CHECK([st.workspaces[newIdx][@"name"] isEqualToString:@"自检分类"], "新分类名字正确");
+        HG_CHECK([st renameWorkspaceAtIndex:newIdx toName:@"改名分类"], "重命名返回 YES");
+        HG_CHECK([st.workspaces[newIdx][@"name"] isEqualToString:@"改名分类"], "重命名生效");
+        HG_CHECK(![st renameWorkspaceAtIndex:newIdx toName:@""], "空名字被拒绝");
+        HG_CHECK(![st removeWorkspaceAtIndex:1000], "越界删除返回 NO");
+
+        NSString *f1 = [dir stringByAppendingPathComponent:@"a.txt"];
+        NSString *f2 = [dir stringByAppendingPathComponent:@"b.txt"];
+        [@"a" writeToFile:f1 atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [@"b" writeToFile:f2 atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [st addURLs:@[[NSURL fileURLWithPath:f1], [NSURL fileURLWithPath:f2]]];
+        HG_CHECK(st.currentItems.count == 2, "拖入两个文件后条目为 2");
+        HG_CHECK(st.currentItems.firstObject[@"id"] != nil, "条目带 id");
+
+        NSString *victim = st.currentItems.firstObject[@"id"];
+        [st removeItemWithID:victim];
+        HG_CHECK(st.currentItems.count == 1, "移除一条后剩 1");
+
+        [st clearCurrent];
+        HG_CHECK(st.currentItems.count == 0, "清空后为 0");
+
+        [st save];
+        HG_CHECK([fm fileExistsAtPath:storeFile], "save 写出 store.json");
+
+        Store *reloaded = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK(reloaded.workspaces.count == st.workspaces.count, "重新载入分类数量一致");
+        HG_CHECK([reloaded.workspaces[newIdx][@"name"] isEqualToString:@"改名分类"], "重新载入保留分类名");
+
+        [fm removeItemAtPath:dir error:NULL];
+        printf("== %s：%d 项失败 ==\n", failures == 0 ? "通过" : "失败", failures);
+        return failures == 0 ? 0 : 1;
+    }
+}
+
+
+#pragma mark - 角标金标渲染（期 0，离屏只读）
+
+@interface HUBSheetCanvas : NSView
+@end
+@implementation HUBSheetCanvas
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    [[NSColor colorWithSRGBRed:0.13 green:0.13 blue:0.145 alpha:1.0] setFill];
+    NSRectFill(self.bounds);
+}
+@end
+
+static NSBitmapImageRep *HUBRepFromView(NSView *view, NSSize size) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)size.width
+                      pixelsHigh:(NSInteger)size.height bitsPerSample:8
+                   samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                  colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [view setFrame:NSMakeRect(0, 0, size.width, size.height)];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    return rep;
+}
+
+static double HUBInkRatioAbove(NSBitmapImageRep *rep, int minAlpha) {
+    if (!rep) return 0.0;
+    NSInteger w = rep.pixelsWide, h = rep.pixelsHigh;
+    unsigned char *px = rep.bitmapData;
+    NSInteger bpr = rep.bytesPerRow;
+    long inked = 0, total = (long)w * h;
+    for (NSInteger y = 0; y < h; y++) {
+        unsigned char *row = px + y * bpr;
+        for (NSInteger x = 0; x < w; x++) {
+            if (row[x * 4 + 3] > minAlpha) inked++;
+        }
+    }
+    return total ? (double)inked / (double)total : 0.0;
+}
+
+static NSString *HUBSignature(NSBitmapImageRep *rep) {
+    if (!rep) return @"nil";
+    NSInteger w = rep.pixelsWide, h = rep.pixelsHigh;
+    unsigned char *px = rep.bitmapData;
+    NSInteger bpr = rep.bytesPerRow;
+    uint64_t hash = 1469598103934665603ULL;
+    for (NSInteger y = 0; y < h; y++) {
+        unsigned char *row = px + y * bpr;
+        for (NSInteger x = 0; x < w * 4; x++) {
+            hash ^= row[x];
+            hash *= 1099511628211ULL;
+        }
+    }
+    return [NSString stringWithFormat:@"%016llx", (unsigned long long)hash];
+}
+
+static LeftHandleView *HUBMakeHandle(CGFloat scale, BOOL hovered) {
+    HubHandleMetrics m = HubHandleMetricsForScale(scale);
+    LeftHandleView *v = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, m.box, m.box)];
+    v.handleScale = scale;
+    v.isOpenProvider = ^BOOL { return NO; };
+    if (hovered) [v setHoveredForTest:YES];
+    return v;
+}
+
+int HUBRenderHandleSheet(NSString *path) {
+    @autoreleasepool {
+        int failures = 0;
+#define HUB_CHECK(cond, label) do { \
+    if (!(cond)) { printf("\u2717 %s\n", label); failures++; } \
+    else { printf("\u2713 %s\n", label); } \
+} while (0)
+
+        HubHandleMetrics m10 = HubHandleMetricsForScale(1.0);
+        HubHandleMetrics m16 = HubHandleMetricsForScale(1.6);
+        HubHandleMetrics m07 = HubHandleMetricsForScale(0.7);
+        HUB_CHECK(m10.thickness >= 5.0 && m10.arm >= 56.0, "1.0 档臂粗/臂长下限");
+        HUB_CHECK(m16.box > m10.box, "1.6 档比 1.0 档更大");
+        HUB_CHECK(m07.box < m10.box, "0.7 档比 1.0 档更小");
+        HUB_CHECK(m07.thickness >= 5.0 && m07.thickness <= m10.thickness, "0.7 档臂粗不小于下限且不大于 1.0 档");
+
+        LeftHandleView *normal = HUBMakeHandle(1.0, NO);
+        LeftHandleView *hover = HUBMakeHandle(1.0, YES);
+        LeftHandleView *big = HUBMakeHandle(1.6, YES);
+
+        NSBitmapImageRep *rn = HUBRepFromView(normal, NSMakeSize(m10.box, m10.box));
+        NSBitmapImageRep *rh = HUBRepFromView(hover, NSMakeSize(m10.box, m10.box));
+        NSBitmapImageRep *rb = HUBRepFromView(big, NSMakeSize(m16.box, m16.box));
+
+        HUB_CHECK(HUBInkRatioAbove(rn, 20) > 0.01, "1.0 常态角标有绘制");
+        HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rh)], "悬停态与常态不同");
+        HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rb)], "1.6 档与 1.0 档不同");
+
+        if (path.length > 0) {
+            CGFloat W = 540, H = 220;
+            NSView *canvas = [[HUBSheetCanvas alloc] initWithFrame:NSMakeRect(0, 0, W, H)];
+            CGFloat x = 20;
+            for (LeftHandleView *v in @[normal, hover, big]) {
+                NSRect f = v.frame;
+                f.origin = NSMakePoint(x, H - NSHeight(f) - 20);
+                v.frame = f;
+                [canvas addSubview:v];
+                x += NSWidth(f) + 30;
+            }
+            NSBitmapImageRep *rc = HUBRepFromView(canvas, NSMakeSize(W, H));
+            NSData *png = [rc representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            HUB_CHECK([png writeToFile:path atomically:YES], "角标金标写盘成功");
+        }
+
+        printf("== %s：%d 项失败 ==\n", failures == 0 ? "通过" : "失败", failures);
+        return failures == 0 ? 0 : 1;
+    }
+}

@@ -1,0 +1,79 @@
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
+#import <ApplicationServices/ApplicationServices.h>
+
+// 面板尺寸
+extern const CGFloat kPanelWidth;
+extern const CGFloat kMinPanelWidth;
+extern const CGFloat kPanelHeight;
+extern const CGFloat kPanelRadius;
+extern const CGFloat kItemWidth;
+extern const CGFloat kItemHeight;
+extern const CGFloat kGridPadding;
+extern const CGFloat kGridSpacing;
+extern const CGFloat kPathBarHeight;
+extern const CGFloat kPathBarGap;
+
+/// 横版上限：宽度吃满屏幕（留 120pt 边距），但不无限拉宽，超过就让它折行
+CGFloat HubMaxPanelWidth(void);
+
+// 配色
+NSColor *HubPageColor(void);
+CGFloat HubGlassTintAlpha(void);
+NSColor *HubCardColor(void);
+NSColor *HubCardColorHover(void);
+NSColor *HubCardStroke(void);
+NSColor *HubTextPrimary(void);
+NSColor *HubTextSecondary(void);
+NSColor *HubAccentTeal(void);
+NSColor *HubAccentWarm(void);
+
+/// 圆角遮罩：让毛玻璃本体按圆角裁切
+NSImage *HubRoundedMask(CGFloat radius);
+
+extern NSString *const kHubDebugLog;
+/// 仅在 /tmp/holdergent-debug 存在时落盘
+void HubLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+/// 图标缩放（滑轨 0.65…1.6）。所有网格尺寸都从这里取，改滑轨即刻重排。
+CGFloat HubIconScale(void);
+CGFloat HubItemWidth(void);
+CGFloat HubItemHeight(void);
+CGFloat HubIconSide(void);
+
+/// 能不能「进到里面看」：.app / .bundle 的 isDirectory 也是 YES，但双击应当是打开而不是浏览
+BOOL HubPathIsBrowsableDirectory(NSString *path);
+/// 目标已存在时退让为「名字 2」「名字 3」…，避免拖入同名文件直接覆盖
+NSString *HubAvailableDestination(NSString *directory, NSString *filename);
+/// 路径条显示：~/ 缩写
+NSString *HubDisplayPath(NSString *path);
+
+// 快捷键显示
+BOOL HubKeyIsFunctionKey(UInt32 keyCode);
+NSString *HubKeyName(UInt32 keyCode, NSString *characters);
+NSString *HubHotKeyDisplayWithName(NSString *name, UInt32 modifiers);
+NSString *HubHotKeyDisplayString(UInt32 keyCode, UInt32 modifiers);
+
+// 左侧把手度量
+typedef struct {
+    CGFloat thickness;   // 臂粗
+    CGFloat arm;         // 臂长（角 → 末端中心）
+    CGFloat box;         // 窗口边长
+} HubHandleMetrics;
+
+/// 角标尺寸的唯一口径：绘制与窗口大小都从这里取，只调 scale 就整体缩放
+HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
+
+/// 面板对格子的回调面（HubItemView / HubGridView 与 HubPanelController 之间的约定）
+@protocol HubPanelActions <NSObject>
+- (void)hidePanel;
+- (void)refreshContent;
+/// 双击：文件夹进面板内浏览，其它交给系统默认程序
+- (void)openItem:(NSDictionary *)item;
+/// 拖拽悬停在文件夹上（spring-load）
+- (void)springLoadPath:(NSString *)path;
+- (void)cancelSpringLoad;
+@end

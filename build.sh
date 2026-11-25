@@ -12,7 +12,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 clang -fobjc-arc -fmodules -O2 \
   -mmacosx-version-min=13.0 \
   -framework Cocoa -framework Carbon -framework ApplicationServices -framework QuartzCore \
-  Sources/HolderGent.m \
+  Sources/*.m \
   -o "$BIN"
 
 cp Info.plist "$APP/Contents/Info.plist"

@@ -1,0 +1,747 @@
+// 由 Sources/HolderGent.m 拆出（期 2，2026-11-25）。逻辑逐行搬运，仅换文件。
+
+#import "AppDelegate.h"
+#import "HGCommon.h"
+#import "Store.h"
+#import "HubPanelController.h"
+#import "MouseTap.h"
+#import "HotKeyCenter.h"
+#import "HotKeyRecorderView.h"
+#import "LeftHandleView.h"
+#import "HubTabButton.h"
+
+@interface AppDelegate ()
+- (void)addItems;
+- (void)rebuildMenu;
+- (void)setupStatusItem;
+- (void)resetPanelSize;
+- (void)editHotKey;
+- (void)rebuildLeftHandles;
+- (void)startHotCornerWatch;
+- (void)applyHandleScale:(CGFloat)scale;
+@end
+static NSNumber *HubScreenKey(NSScreen *screen) {
+    NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+    return number ?: @(0);
+}
+
+@implementation AppDelegate {
+    NSStatusItem *_statusItem;
+    HubPanelController *_panel;
+    MouseTap *_mouseTap;
+    HotKeyCenter *_hotKeys;
+    NSPanel *_hotKeyPanel;
+    HotKeyRecorderView *_hotKeyRecorder;
+    // 每块屏一个把手：key 是 NSScreen 的 displayNumber
+    NSMutableDictionary<NSNumber *, NSPanel *> *_handlePanels;
+    NSMutableDictionary<NSNumber *, LeftHandleView *> *_handleViews;
+    id _globalMonitor;
+    id _localKeyMonitor;
+    id _screenObserver;
+    // 左下角触发
+    NSTimer *_cornerTimer;
+    BOOL _cornerArmed;
+    CFTimeInterval _cornerEnteredAt;
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    _panel = [[HubPanelController alloc] init];
+    __weak typeof(self) weakSelf = self;
+    _panel.onAddRequest = ^{ [weakSelf addItems]; };
+    _panel.onWorkspaceChange = ^(NSInteger index) { [weakSelf rebuildMenu]; };
+    _panel.onPresentationChange = ^(BOOL shown) {
+        AppDelegate *strongSelf = weakSelf;
+        [strongSelf showHandles:!shown animated:YES];
+    };
+
+    _mouseTap = [[MouseTap alloc] init];
+    _mouseTap.onHold = ^{
+        AppDelegate *strongSelf = weakSelf;
+        [strongSelf->_panel show];
+    };
+    _mouseTap.onTap = ^{
+        AppDelegate *strongSelf = weakSelf;
+        [strongSelf->_panel hideIfVisible];
+    };
+    _mouseTap.onDoubleTapOption = ^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf->_panel.isVisible) { [strongSelf->_panel hide]; } else { [strongSelf->_panel show]; }
+    };
+    BOOL tapStarted = [_mouseTap start];
+
+    _hotKeys = [[HotKeyCenter alloc] init];
+    _hotKeys.onTrigger = ^{
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        if (strongSelf->_panel.isVisible) { [strongSelf->_panel hide]; } else { [strongSelf->_panel show]; }
+    };
+    [_hotKeys registerWithKeyCode:Store.shared.hotKeyCode modifiers:Store.shared.hotKeyModifiers];
+
+    [self setupStatusItem];
+    [self setupLeftHandle];
+    [self startHotCornerWatch];
+
+    // /tmp/holdergent-nohide 存在时不装「点外面即收起」，方便截图/联调
+    if (![[NSFileManager defaultManager] fileExistsAtPath:@"/tmp/holdergent-nohide"]) {
+        _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)
+                                                               handler:^(NSEvent *event) {
+            AppDelegate *strongSelf = weakSelf;
+            if (!strongSelf) { return; }
+            // 点角标本身不算「点外面」：面板刚从角落浮现时，角标区域可能落在面板
+            // 左边界之外（面板 x=14，角标 x=0..120），全局监听会和角标的 mouseDown
+            // 抢同一次点击，导致刚弹出就被 hideIfVisible 收掉。
+            NSPoint point = [NSEvent mouseLocation];
+            for (NSPanel *handlePanel in strongSelf->_handlePanels.allValues) {
+                if (NSPointInRect(point, handlePanel.frame)) { return; }
+            }
+            [strongSelf->_panel hideIfVisible];
+        }];
+    }
+
+    _localKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        AppDelegate *strongSelf = weakSelf;
+        HubPanelController *panel = strongSelf->_panel;
+        if (!panel) { return event; }
+        // Esc：先退出浏览层，已经在顶层才关面板
+        if (event.keyCode == 53) {
+            if ([panel isBrowsing]) {
+                [panel exitBrowseToWorkspace];
+            } else {
+                [panel hide];
+            }
+            return nil;
+        }
+        // ⌫ / ←：返回上一级
+        if (event.keyCode == 51 || (event.keyCode == 123 && [panel isBrowsing])) {
+            if ([panel isBrowsing]) {
+                [panel goUpOneLevel];
+                return nil;
+            }
+        }
+        return event;
+    }];
+
+    BOOL demoMode = [[[NSProcessInfo processInfo] arguments] containsObject:@"--demo"]
+        || [[NSFileManager defaultManager] fileExistsAtPath:@"/tmp/holdergent-demo"];
+    BOOL quietMode = [[NSFileManager defaultManager] fileExistsAtPath:@"/tmp/holdergent-quiet"];
+    // 只有真开了「滚轴中键呼出」才值得为权限弹窗打扰；快捷键和菜单栏都不需要辅助功能
+    if (Store.shared.middleClickEnabled && ![MouseTap isTrusted] && !demoMode && !quietMode) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self promptAccessibility:tapStarted];
+        });
+    }
+
+    if ([[NSFileManager defaultManager] fileExistsAtPath:@"/tmp/holdergent-hotkey-demo"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            AppDelegate *strongSelf = weakSelf;
+            [strongSelf editHotKey];
+        });
+    }
+
+    // 截图/联调辅助：/tmp/holdergent-open 存在则启动即呼出；/tmp/holdergent-browse 内容为要进入的目录
+    if ([[NSFileManager defaultManager] fileExistsAtPath:@"/tmp/holdergent-open"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            AppDelegate *strongSelf = weakSelf;
+            [strongSelf->_panel show];
+            NSString *browse = [NSString stringWithContentsOfFile:@"/tmp/holdergent-browse" encoding:NSUTF8StringEncoding error:NULL];
+            browse = [browse stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (browse.length > 0) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    AppDelegate *inner = weakSelf;
+                    [inner->_panel springLoadPath:browse];
+                });
+            }
+        });
+    }
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
+    return NO;
+}
+
+- (void)setupStatusItem {
+    _statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    NSImage *image = [NSImage imageWithSystemSymbolName:@"circle.grid.2x2.fill" accessibilityDescription:@"HolderGent"];
+    image.template = YES;
+    _statusItem.button.image = image;
+    [self rebuildMenu];
+}
+
+- (void)rebuildMenu {
+    NSMenu *menu = [[NSMenu alloc] init];
+
+    NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"呼出面板" action:@selector(togglePanel:) keyEquivalent:[self storedHotKeyEquivalent]];
+    open.keyEquivalentModifierMask = [self storedHotKeyModifierFlags];
+    open.target = self;
+    [menu addItem:open];
+
+    NSMenuItem *editHotKey = [[NSMenuItem alloc] initWithTitle:@"设置呼出快捷键…" action:@selector(editHotKey) keyEquivalent:@""];
+    editHotKey.target = self;
+    [menu addItem:editHotKey];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *workspaceRoot = [[NSMenuItem alloc] initWithTitle:@"工作空间" action:nil keyEquivalent:@""];
+    NSMenu *workspaceMenu = [[NSMenu alloc] init];
+    NSArray<NSMutableDictionary *> *workspaces = Store.shared.workspaces;
+    for (NSInteger i = 0; i < (NSInteger)workspaces.count; i++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:workspaces[i][@"name"] action:@selector(selectWorkspace:) keyEquivalent:@""];
+        item.tag = i;
+        item.state = (i == Store.shared.currentIndex) ? NSControlStateValueOn : NSControlStateValueOff;
+        item.target = self;
+        [workspaceMenu addItem:item];
+    }
+    workspaceRoot.submenu = workspaceMenu;
+    [menu addItem:workspaceRoot];
+
+    NSMenuItem *newFolderWorkspace = [[NSMenuItem alloc] initWithTitle:@"用现有文件夹新建分类…" action:@selector(newFolderWorkspaceAction:) keyEquivalent:@""];
+    newFolderWorkspace.target = _panel;
+    [menu addItem:newFolderWorkspace];
+
+    NSMenuItem *newWorkspace = [[NSMenuItem alloc] initWithTitle:@"新建空分类…" action:@selector(newWorkspaceTapped:) keyEquivalent:@""];
+    newWorkspace.target = _panel;
+    [menu addItem:newWorkspace];
+
+    NSMenuItem *sizeRoot = [[NSMenuItem alloc] initWithTitle:@"图标大小" action:nil keyEquivalent:@""];
+    NSMenu *sizeMenu = [[NSMenu alloc] init];
+    NSArray *presets = @[@[@0.8, @"小"], @[@1.0, @"标准"], @[@1.25, @"大"], @[@1.5, @"特大"]];
+    for (NSArray *pair in presets) {
+        CGFloat value = [pair[0] doubleValue];
+        NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(setIconScalePreset:) keyEquivalent:@""];
+        entry.tag = (NSInteger)llround(value * 100.0);
+        entry.state = (fabs(Store.shared.iconScale - value) < 0.04) ? NSControlStateValueOn : NSControlStateValueOff;
+        entry.target = self;
+        [sizeMenu addItem:entry];
+    }
+    sizeRoot.submenu = sizeMenu;
+    [menu addItem:sizeRoot];
+
+    NSMenuItem *add = [[NSMenuItem alloc] initWithTitle:@"添加文件或文件夹…" action:@selector(addItems) keyEquivalent:@""];
+    add.target = self;
+    [menu addItem:add];
+
+    NSMenuItem *refresh = [[NSMenuItem alloc] initWithTitle:@"刷新当前分类" action:@selector(forceRefreshContent) keyEquivalent:@"r"];
+    refresh.target = _panel;
+    [menu addItem:refresh];
+
+    NSMenuItem *clear = [[NSMenuItem alloc] initWithTitle:@"清空当前工作空间" action:@selector(clearWorkspace) keyEquivalent:@""];
+    clear.target = self;
+    [menu addItem:clear];
+
+    NSMenuItem *autoSize = [[NSMenuItem alloc] initWithTitle:@"自动适配内容大小" action:@selector(resetPanelSize) keyEquivalent:@""];
+    autoSize.target = self;
+    [menu addItem:autoSize];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *middle = [[NSMenuItem alloc] initWithTitle:@"长按滚轴中键呼出" action:@selector(toggleMiddleClick) keyEquivalent:@""];
+    middle.state = Store.shared.middleClickEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    middle.target = self;
+    [menu addItem:middle];
+
+    NSMenuItem *handleItem = [[NSMenuItem alloc] initWithTitle:@"左侧把手（拖出抽屉）" action:@selector(toggleLeftHandle) keyEquivalent:@""];
+    handleItem.state = Store.shared.leftHandleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    handleItem.target = self;
+    [menu addItem:handleItem];
+
+    NSMenuItem *handleScaleRoot = [[NSMenuItem alloc] initWithTitle:@"角标大小（也可 ⌥ 拖角标）" action:nil keyEquivalent:@""];
+    NSMenu *handleScaleMenu = [[NSMenu alloc] init];
+    NSArray *handlePresets = @[@[@0.8, @"小"], @[@1.0, @"标准"], @[@1.25, @"大"], @[@1.5, @"特大"]];
+    for (NSArray *pair in handlePresets) {
+        CGFloat value = [pair[0] doubleValue];
+        NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(setHandleScalePreset:) keyEquivalent:@""];
+        entry.tag = (NSInteger)llround(value * 100.0);
+        entry.state = (fabs(Store.shared.handleScale - value) < 0.06) ? NSControlStateValueOn : NSControlStateValueOff;
+        entry.target = self;
+        [handleScaleMenu addItem:entry];
+    }
+    handleScaleRoot.submenu = handleScaleMenu;
+    [menu addItem:handleScaleRoot];
+
+    NSMenuItem *activationRoot = [[NSMenuItem alloc] initWithTitle:@"左下角呼出方式（点角标 / 触发角）" action:nil keyEquivalent:@""];
+    NSMenu *activationMenu = [[NSMenu alloc] init];
+    NSArray *activationModes = @[@[@0, @"点击左下角 L 形角标"], @[@1, @"鼠标滑到左下角（触发角）"]];
+    for (NSArray *pair in activationModes) {
+        NSInteger mode = [pair[0] integerValue];
+        NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(setCornerActivationMode:) keyEquivalent:@""];
+        entry.tag = mode;
+        entry.state = (Store.shared.cornerActivationMode == mode) ? NSControlStateValueOn : NSControlStateValueOff;
+        entry.target = self;
+        [activationMenu addItem:entry];
+    }
+    activationRoot.submenu = activationMenu;
+    [menu addItem:activationRoot];
+
+    NSMenuItem *doubleTap = [[NSMenuItem alloc] initWithTitle:@"双击 ⌥ 呼出（无需组合键）" action:@selector(toggleDoubleTapOption) keyEquivalent:@""];
+    doubleTap.state = Store.shared.doubleTapOptionEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    doubleTap.target = self;
+    [menu addItem:doubleTap];
+
+    NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:@"仅按住 ⌥ 时中键生效" action:@selector(toggleRequiresOption) keyEquivalent:@""];
+    option.state = Store.shared.requiresOption ? NSControlStateValueOn : NSControlStateValueOff;
+    option.target = self;
+    [menu addItem:option];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *permission = [[NSMenuItem alloc] initWithTitle:@"辅助功能权限…" action:@selector(openAccessibility) keyEquivalent:@""];
+    permission.target = self;
+    [menu addItem:permission];
+
+    NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"打开数据文件位置" action:@selector(revealStore) keyEquivalent:@""];
+    reveal.target = self;
+    [menu addItem:reveal];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"退出 HolderGent" action:@selector(quit) keyEquivalent:@"q"];
+    quit.target = self;
+    [menu addItem:quit];
+
+    _statusItem.menu = menu;
+}
+
+- (void)setupLeftHandle {
+    _handlePanels = [NSMutableDictionary dictionary];
+    _handleViews = [NSMutableDictionary dictionary];
+    [self rebuildLeftHandles];
+
+    // 插拔显示器 / 改分辨率 / 换主屏后，把手跟着新排列重铺
+    __weak typeof(self) weakSelf = self;
+    _screenObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidChangeScreenParametersNotification
+                                                                      object:nil
+                                                                       queue:[NSOperationQueue mainQueue]
+                                                                  usingBlock:^(NSNotification *note) {
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        [strongSelf->_panel resetLeftAnchorForScreenChange];
+        [strongSelf rebuildLeftHandles];
+    }];
+}
+
+- (NSRect)handleFrameForScreen:(NSScreen *)screen {
+    NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
+    // L 形角标紧贴所在屏的**物理左下角**（visibleFrame 会被 Dock 预留区顶上去 46pt）
+    HubHandleMetrics m = HubHandleMetricsForScale(Store.shared.handleScale);
+    return NSMakeRect(NSMinX(frame), NSMinY(frame), m.box, m.box);
+}
+
+/// 一块屏一个把手：谁被拉，抽屉就从谁的屏上出来
+- (void)buildLeftHandleForScreen:(NSScreen *)screen {
+    NSPanel *handlePanel = [[NSPanel alloc] initWithContentRect:[self handleFrameForScreen:screen]
+                                                      styleMask:NSWindowStyleMaskBorderless
+                                                        backing:NSBackingStoreBuffered
+                                                          defer:NO];
+    handlePanel.opaque = NO;
+    handlePanel.backgroundColor = NSColor.clearColor;
+    handlePanel.hasShadow = NO;
+    handlePanel.level = NSStatusWindowLevel;
+    handlePanel.hidesOnDeactivate = NO;
+    handlePanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
+        | NSWindowCollectionBehaviorFullScreenAuxiliary
+        | NSWindowCollectionBehaviorStationary;
+    handlePanel.ignoresMouseEvents = !Store.shared.leftHandleEnabled;
+
+    __weak typeof(self) weakSelf = self;
+    __weak NSScreen *weakScreen = screen;
+    HubHandleMetrics metrics = HubHandleMetricsForScale(Store.shared.handleScale);
+    LeftHandleView *view = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, metrics.box, metrics.box)];
+    view.handleScale = Store.shared.handleScale;
+    view.onScaleChange = ^(CGFloat scale) {
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf applyHandleScale:scale]; }
+    };
+    view.onPull = ^(CGFloat progress) {
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        if (progress <= 0.001 && !strongSelf->_panel.isLeftDocked) { return; }
+        [strongSelf->_panel pinToScreen:weakScreen];
+        [strongSelf->_panel setLeftPullProgress:progress];
+    };
+    view.onTap = ^{
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        if (Store.shared.cornerActivationMode == 0) {
+            // 点击呼出：从这块屏的左下角浮现；已经开着就收起
+            if (strongSelf->_panel.isVisible) { [strongSelf->_panel hidePanel]; }
+            else { [strongSelf->_panel showFromBottomLeftCorner:weakScreen]; }
+        } else {
+            // 触发角模式：点角标仍按原来的方式切换抽屉
+            [strongSelf->_panel pinToScreen:weakScreen];
+            if (strongSelf->_panel.isLeftDocked) { [strongSelf->_panel retractLeftDrawer]; }
+            else { [strongSelf->_panel presentLeftDrawer]; }
+        }
+    };
+    view.onCommit = ^(BOOL open) {
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        [strongSelf->_panel pinToScreen:weakScreen];
+        if (open) { [strongSelf->_panel presentLeftDrawer]; }
+        else { [strongSelf->_panel retractLeftDrawer]; }
+    };
+    view.isOpenProvider = ^BOOL {
+        AppDelegate *strongSelf = weakSelf;
+        return strongSelf ? strongSelf->_panel.isLeftDocked : NO;
+    };
+    handlePanel.contentView = view;
+
+    NSNumber *key = HubScreenKey(screen);
+    _handlePanels[key] = handlePanel;
+    _handleViews[key] = view;
+
+    if (Store.shared.leftHandleEnabled) {
+        [handlePanel orderFrontRegardless];
+    }
+}
+
+/// 角标缩放：改 store 后把所有屏的把手窗口按新尺寸重排（左下角不动）
+- (void)applyHandleScale:(CGFloat)scale {
+    CGFloat clamped = MAX(0.7, MIN(1.8, scale));
+    if (fabs(clamped - Store.shared.handleScale) < 0.005) { return; }
+    Store.shared.handleScale = clamped;
+    [Store.shared save];
+    HubHandleMetrics m = HubHandleMetricsForScale(clamped);
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSNumber *key = HubScreenKey(screen);
+        NSPanel *handlePanel = _handlePanels[key];
+        LeftHandleView *view = _handleViews[key];
+        if (!handlePanel || !view) { continue; }
+        view.handleScale = clamped;
+        [view setFrame:NSMakeRect(0, 0, m.box, m.box)];
+        [handlePanel setFrame:[self handleFrameForScreen:screen] display:YES];
+        [view setNeedsDisplay:YES];
+    }
+}
+
+- (void)setHandleScalePreset:(NSMenuItem *)sender {
+    [self applyHandleScale:sender.tag / 100.0];
+    [self rebuildMenu];
+}
+
+- (void)rebuildLeftHandles {
+    if (!_handlePanels) { _handlePanels = [NSMutableDictionary dictionary]; }
+    if (!_handleViews) { _handleViews = [NSMutableDictionary dictionary]; }
+    for (NSNumber *key in _handlePanels.allKeys) {
+        NSPanel *old = _handlePanels[key];
+        old.contentView = nil;
+        [old orderOut:nil];
+    }
+    [_handlePanels removeAllObjects];
+    [_handleViews removeAllObjects];
+
+    for (NSScreen *screen in [NSScreen screens]) {
+        [self buildLeftHandleForScreen:screen];
+    }
+}
+
+/// 面板出现时把 L 形角标淡出（它正好压在面板左下角上），收起时再淡回来
+- (void)showHandles:(BOOL)visible animated:(BOOL)animated {
+    BOOL interactive = visible && Store.shared.leftHandleEnabled;
+    for (NSNumber *key in _handlePanels.allKeys) {
+        NSPanel *handlePanel = _handlePanels[key];
+        handlePanel.ignoresMouseEvents = !interactive;
+        if (animated) {
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+                context.duration = 0.12;
+                [(NSWindow *)handlePanel.animator setAlphaValue:(visible ? 1.0 : 0.0)];
+            } completionHandler:nil];
+        } else {
+            handlePanel.alphaValue = (visible ? 1.0 : 0.0);
+        }
+    }
+}
+
+- (void)toggleLeftHandle {
+    Store.shared.leftHandleEnabled = !Store.shared.leftHandleEnabled;
+    [Store.shared save];
+    BOOL on = Store.shared.leftHandleEnabled;
+    for (NSNumber *key in _handlePanels.allKeys) {
+        NSPanel *handlePanel = _handlePanels[key];
+        handlePanel.ignoresMouseEvents = !on;
+        _handleViews[key].hidden = !on;
+        handlePanel.alphaValue = (on ? 1.0 : 0.0);
+        if (on) { [handlePanel orderFrontRegardless]; }
+    }
+    if (!on) {
+        [_panel retractLeftDrawer];
+        for (NSPanel *handlePanel in _handlePanels.allValues) { [handlePanel orderOut:nil]; }
+    }
+    [self rebuildMenu];
+}
+
+#pragma mark 左下角触发（触发角）
+
+static const CGFloat kHotCornerSize = 6.0;      // 角内判定范围（pt）
+static const CFTimeInterval kHotCornerDwell = 0.18;  // 停留多久才算「到角」
+
+- (void)startHotCornerWatch {
+    [_cornerTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    // 用轮询而不是全局事件监听：不需要额外权限，也不受「面板不可激活」影响
+    _cornerTimer = [NSTimer timerWithTimeInterval:0.08 repeats:YES block:^(NSTimer *timer) {
+        [weakSelf checkHotCorner];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_cornerTimer forMode:NSRunLoopCommonModes];
+}
+
+/// 鼠标点落在哪块屏的左下角（每块屏各有一个左下角）
+- (NSScreen *)screenForBottomLeftCorner:(NSPoint)point {
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSRect frame = screen.frame;
+        if (point.x >= NSMinX(frame) && point.x <= NSMinX(frame) + kHotCornerSize &&
+            point.y >= NSMinY(frame) && point.y <= NSMinY(frame) + kHotCornerSize) {
+            return screen;
+        }
+    }
+    return nil;
+}
+
+- (void)checkHotCorner {
+    // 呼出方式二选一：只有选了「触发角」才响应鼠标滑入左下角
+    if (Store.shared.cornerActivationMode != 1) {
+        _cornerArmed = YES;
+        _cornerEnteredAt = 0;
+        return;
+    }
+    NSPoint mouse = [NSEvent mouseLocation];
+    NSScreen *corner = [self screenForBottomLeftCorner:mouse];
+    // 拖着窗口/文件路过角落不算；离开角落后重新武装，停在角里只弹一次
+    if (!corner || [NSEvent pressedMouseButtons] != 0) {
+        _cornerArmed = YES;
+        _cornerEnteredAt = 0;
+        return;
+    }
+    if (!_cornerArmed) { return; }
+    CFTimeInterval now = CACurrentMediaTime();
+    if (_cornerEnteredAt <= 0) { _cornerEnteredAt = now; return; }
+    if (now - _cornerEnteredAt < kHotCornerDwell) { return; }
+
+    _cornerArmed = NO;
+    _cornerEnteredAt = 0;
+    HubLog(@"hot corner -> %@", NSStringFromRect(corner.frame));
+    [_panel showFromBottomLeftCorner:corner];
+}
+
+- (void)setCornerActivationMode:(NSMenuItem *)sender {
+    NSInteger mode = sender.tag;
+    if (mode != 0 && mode != 1) { return; }
+    Store.shared.cornerActivationMode = mode;
+    Store.shared.hotCornerEnabled = (mode == 1);   // 老字段跟着走，保持 store 自洽
+    [Store.shared save];
+    _cornerEnteredAt = 0;
+    _cornerArmed = YES;
+    [self rebuildMenu];
+}
+
+- (void)promptAccessibility:(BOOL)tapStarted {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = tapStarted ? @"中键监听已启动" : @"需要辅助功能权限才能监听滚轴中键";
+    alert.informativeText = @"在「系统设置 → 隐私与安全性 → 辅助功能」中勾选 HolderGent，然后重新打开本应用。\n快捷键 ⌥⌘↓ 不需要该权限即可使用。";
+    [alert addButtonWithTitle:@"打开系统设置"];
+    [alert addButtonWithTitle:@"稍后"];
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        [MouseTap requestPermission];
+    }
+}
+
+- (NSString *)storedHotKeyEquivalent {
+    switch (Store.shared.hotKeyCode) {
+        case kVK_LeftArrow: return [NSString stringWithFormat:@"%C", (unichar)NSLeftArrowFunctionKey];
+        case kVK_RightArrow: return [NSString stringWithFormat:@"%C", (unichar)NSRightArrowFunctionKey];
+        case kVK_UpArrow: return [NSString stringWithFormat:@"%C", (unichar)NSUpArrowFunctionKey];
+        case kVK_DownArrow: return [NSString stringWithFormat:@"%C", (unichar)NSDownArrowFunctionKey];
+        case kVK_Space: return @" ";
+        case kVK_Return: return @"\r";
+        default: return @"";
+    }
+}
+
+- (NSEventModifierFlags)storedHotKeyModifierFlags {
+    UInt32 modifiers = Store.shared.hotKeyModifiers;
+    NSEventModifierFlags flags = 0;
+    if (modifiers & cmdKey) { flags |= NSEventModifierFlagCommand; }
+    if (modifiers & optionKey) { flags |= NSEventModifierFlagOption; }
+    if (modifiers & controlKey) { flags |= NSEventModifierFlagControl; }
+    if (modifiers & shiftKey) { flags |= NSEventModifierFlagShift; }
+    return flags;
+}
+
+- (void)editHotKey {
+    if (_hotKeyPanel) { return; }
+
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 380, 196)
+                                                styleMask:NSWindowStyleMaskTitled
+                                                  backing:NSBackingStoreBuffered
+                                                    defer:NO];
+    panel.title = @"设置呼出快捷键";
+    panel.level = NSFloatingWindowLevel;
+    panel.releasedWhenClosed = NO;
+
+    NSView *content = panel.contentView;
+
+    NSTextField *title = [NSTextField labelWithString:@"按下新的组合键"];
+    title.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+    title.frame = NSMakeRect(24, 138, 332, 18);
+    [content addSubview:title];
+
+    HotKeyRecorderView *recorder = [[HotKeyRecorderView alloc] initWithFrame:NSMakeRect(24, 74, 332, 54)];
+    [recorder setInitialKeyCode:Store.shared.hotKeyCode modifiers:Store.shared.hotKeyModifiers];
+    [content addSubview:recorder];
+
+    NSTextField *note = [NSTextField labelWithString:[NSString stringWithFormat:@"当前：%@　　F 键可单独用，字母需带 ⌃⌥⇧⌘",
+                                                      HubHotKeyDisplayString(Store.shared.hotKeyCode, Store.shared.hotKeyModifiers)]];
+    note.font = [NSFont systemFontOfSize:11.0];
+    note.textColor = [NSColor secondaryLabelColor];
+    note.frame = NSMakeRect(24, 48, 332, 16);
+    [content addSubview:note];
+
+    NSButton *cancel = [NSButton buttonWithTitle:@"取消" target:self action:@selector(cancelHotKeyEdit:)];
+    cancel.frame = NSMakeRect(212, 12, 72, 26);
+    [content addSubview:cancel];
+
+    NSButton *save = [NSButton buttonWithTitle:@"保存" target:self action:@selector(commitHotKeyEdit:)];
+    save.frame = NSMakeRect(292, 12, 64, 26);
+    save.keyEquivalent = @"\r";
+    [content addSubview:save];
+
+    _hotKeyPanel = panel;
+    _hotKeyRecorder = recorder;
+
+    [NSApp activateIgnoringOtherApps:YES];
+    [panel center];
+    [panel makeKeyAndOrderFront:nil];
+    [panel orderFrontRegardless];
+    [panel makeFirstResponder:recorder];
+    HubLog(@"hotkey dialog key=%d", panel.isKeyWindow);
+
+    NSModalResponse response = [NSApp runModalForWindow:panel];
+    [panel orderOut:nil];
+
+    if (response == NSModalResponseOK && recorder.hasCapture) {
+        UInt32 keyCode = recorder.capturedKeyCode;
+        UInt32 modifiers = recorder.capturedModifiers;
+        if (keyCode != 0 && modifiers != 0) {
+            Store.shared.hotKeyCode = keyCode;
+            Store.shared.hotKeyModifiers = modifiers;
+            [Store.shared save];
+            if (![_hotKeys registerWithKeyCode:keyCode modifiers:modifiers]) {
+                NSBeep();
+                NSAlert *alert = [[NSAlert alloc] init];
+                alert.messageText = @"这个组合键被系统或其他应用占用了";
+                alert.informativeText = @"换一个组合键试试。";
+                [alert runModal];
+            }
+            [self rebuildMenu];
+        }
+    }
+
+    _hotKeyPanel = nil;
+    _hotKeyRecorder = nil;
+}
+
+- (void)cancelHotKeyEdit:(id)sender {
+    [NSApp stopModalWithCode:NSModalResponseCancel];
+}
+
+- (void)commitHotKeyEdit:(id)sender {
+    [NSApp stopModalWithCode:NSModalResponseOK];
+}
+
+- (void)togglePanel:(id)sender {
+    if (_panel.isVisible) { [_panel hide]; } else { [_panel show]; }
+}
+
+- (void)selectWorkspace:(NSMenuItem *)sender {
+    Store.shared.currentIndex = sender.tag;
+    [Store.shared save];
+    [_panel refresh];
+    [self rebuildMenu];
+}
+
+- (void)newWorkspaceFromMenu:(id)sender {
+    [_panel newWorkspaceTapped:nil];
+}
+
+- (void)setIconScalePreset:(NSMenuItem *)sender {
+    Store.shared.iconScale = sender.tag / 100.0;
+    [Store.shared save];
+    [_panel refresh];
+    [self rebuildMenu];
+}
+
+- (void)addItems {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = YES;
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = YES;
+    panel.resolvesAliases = YES;
+    panel.treatsFilePackagesAsDirectories = NO;
+    panel.prompt = @"添加";
+    panel.directoryURL = [NSURL fileURLWithPath:NSHomeDirectory()];
+    // 打开对话框前锁定目标工作空间，避免对话框期间切页或多实例导致写错页
+    NSInteger targetIndex = Store.shared.currentIndex;
+    BOOL wasVisible = _panel.isVisible;
+    // 收起自己的 nonactivating 面板再弹选择器：挂 sheet 在它身上会「点了没反应」
+    if (wasVisible) { [_panel hide]; }
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    [NSApp activateIgnoringOtherApps:YES];
+
+    void (^finish)(NSModalResponse) = ^(NSModalResponse result) {
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        if (result == NSModalResponseOK) {
+            [Store.shared addURLs:panel.URLs toIndex:targetIndex];
+            Store.shared.currentIndex = targetIndex;
+            [Store.shared save];
+            [_panel refresh];
+        }
+        if (wasVisible) { [_panel show]; }
+    };
+
+    [panel beginWithCompletionHandler:finish];
+}
+
+- (void)clearWorkspace {
+    [Store.shared clearCurrent];
+    [_panel refresh];
+}
+
+- (void)resetPanelSize {
+    Store.shared.preferredWidth = 0;
+    Store.shared.preferredHeight = 0;
+    [Store.shared save];
+    [_panel refresh];
+}
+
+- (void)toggleMiddleClick {
+    Store.shared.middleClickEnabled = !Store.shared.middleClickEnabled;
+    [Store.shared save];
+    [self rebuildMenu];
+}
+
+- (void)toggleDoubleTapOption {
+    Store.shared.doubleTapOptionEnabled = !Store.shared.doubleTapOptionEnabled;
+    [Store.shared save];
+    [self rebuildMenu];
+}
+
+- (void)toggleRequiresOption {
+    Store.shared.requiresOption = !Store.shared.requiresOption;
+    [Store.shared save];
+    [self rebuildMenu];
+}
+
+- (void)openAccessibility {
+    [MouseTap requestPermission];
+}
+
+- (void)revealStore {
+    [Store.shared revealStoreFile];
+}
+
+- (void)quit {
+    [NSApp terminate:nil];
+}
+
+@end
+
