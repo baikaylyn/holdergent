@@ -42,6 +42,8 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     NSTimer *_cornerTimer;
     BOOL _cornerArmed;
     CFTimeInterval _cornerEnteredAt;
+    // 离开面板框自动收起：刚弹出的宽限截止时刻，避免弹出瞬间鼠标还在框外被立刻关掉
+    CFTimeInterval _hoverGraceUntil;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -52,6 +54,11 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     _panel.onPresentationChange = ^(BOOL shown) {
         AppDelegate *strongSelf = weakSelf;
         [strongSelf showHandles:!shown animated:YES];
+        if (shown) {
+            strongSelf->_hoverGraceUntil = CACurrentMediaTime() + 0.35;
+        } else {
+            strongSelf->_hoverGraceUntil = 0;
+        }
     };
 
     _mouseTap = [[MouseTap alloc] init];
@@ -480,6 +487,7 @@ static const CFTimeInterval kHotCornerDwell = 0.18;  // 停留多久才算「到
     // 用轮询而不是全局事件监听：不需要额外权限，也不受「面板不可激活」影响
     _cornerTimer = [NSTimer timerWithTimeInterval:0.08 repeats:YES block:^(NSTimer *timer) {
         [weakSelf checkHotCorner];
+        [weakSelf checkHoverDismiss];
     }];
     [[NSRunLoop mainRunLoop] addTimer:_cornerTimer forMode:NSRunLoopCommonModes];
 }
@@ -520,6 +528,36 @@ static const CFTimeInterval kHotCornerDwell = 0.18;  // 停留多久才算「到
     _cornerEnteredAt = 0;
     HubLog(@"hot corner -> %@", NSStringFromRect(corner.frame));
     [_panel showFromBottomLeftCorner:corner];
+}
+
+/// 左右 Control 是否被按住（左 59 / 右 62，Carbon virtual keycode）
+static BOOL HGControlKeyHeld(void) {
+    BOOL cg = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, 59)
+            || CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, 62);
+    BOOL nse = ([NSEvent modifierFlags] & NSEventModifierFlagControl) != 0;
+    return cg || nse;
+}
+
+/// 鼠标离开面板框自动收起；按住 Control 时锁定不消失
+- (void)checkHoverDismiss {
+    // 离开即收起只在「触发角」呼出方式下生效；点角标模式维持点外部才关
+    if (Store.shared.cornerActivationMode != 1) { return; }
+    if (!_panel.isVisible) { return; }
+    // 按住 Control：面板保持常驻，不随鼠标离开收起
+    if (HGControlKeyHeld()) { return; }
+    // 拖拽文件 / 拖抽屉路过框外时不要抢着关
+    if ([NSEvent pressedMouseButtons] != 0) { return; }
+    if (CACurrentMediaTime() < _hoverGraceUntil) { return; }
+
+    NSWindow *win = [_panel panelWindow];
+    if (!win) { return; }
+    // 6pt 缓冲：鼠标贴边抖动不会立刻触发收起
+    NSRect frame = NSInsetRect(win.frame, -6.0, -6.0);
+    NSPoint mouse = [NSEvent mouseLocation];
+    if (!NSPointInRect(mouse, frame)) {
+        HubLog(@"hover leave -> hide");
+        [_panel hideIfVisible];
+    }
 }
 
 - (void)setCornerActivationMode:(NSMenuItem *)sender {
