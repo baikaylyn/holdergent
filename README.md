@@ -52,6 +52,10 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 - 图标滑轨、四边拖拽调整面板尺寸
 - 深色卡片配色，多屏各自记忆位置
 
+## 下载
+
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.7.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+
 ## 构建与安装
 
 ```bash
