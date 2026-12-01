@@ -39,7 +39,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 ![HolderGent 抽屉](screenshots/drawer.png)
 
-> 实机截图（只截取面板本身，不含桌面）。App 名称做了雾化处理。
+> 实机截图（只截取面板本身，不含桌面）。这个分类里放的是本系列的 6 个 App：ClearGent、HolderGent、MonitorGent、TockGent、UcGent、WorkGent。
 
 ## 功能
 
