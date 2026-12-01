@@ -1,5 +1,7 @@
 .DS_Store
 build/
 *.dmg
-AGENTS.md??????
 tests/out/
+
+# 内部 AI 交接文档，不随仓库分发
+AGENTS.md

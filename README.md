@@ -2,36 +2,53 @@
   <img src="assets/AppIcon-1024.png" width="120" alt="HolderGent 图标">
 </p>
 
-# HolderGent
+<h1 align="center">HolderGent</h1>
 
-macOS 工作空间抽屉：把常用 App、文件夹和文件收进一个随时拉出的面板。单文件 Objective-C，无第三方依赖。
+<p align="center">macOS 工作空间抽屉：把常用 App、文件夹和文件收进一个随时拉出的面板。</p>
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
   <img alt="version" src="https://img.shields.io/badge/version-1.7.0-blue">
-  <img alt="bundle" src="https://img.shields.io/badge/bundle-com.wilkins.holdergent-lightgrey">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
-> 私有仓库：完整源码与构建脚本。公开产品页：<https://github.com/baikaylyn/holdergent-showcase>
+> 单文件 Objective-C，无第三方依赖，不联网。
 
 ---
+
+## 它解决什么问题
+
+桌面上堆满图标、常用文件散落在十几个文件夹里、每次都要先开 Finder 再一层层点进去——这些都不是窗口管理的问题，而是「入口」的问题。
+
+HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进角落）就从角落浮出一个面板。面板里是你自己分的类：工作文档、常用 App、正在做的项目，各自指向一个真实文件夹，内容跟着磁盘实时变。
+
+**和台前调度（Stage Manager）的区别**
+
+| | 台前调度 | HolderGent |
+|---|---|---|
+| 管什么 | 窗口分组与切换 | 常用 App / 文件 / 文件夹的入口 |
+| 怎么用 | 整套工作场景一起换 | 从任意 App 里瞬间拉出，不打断当前窗口 |
+| 内容来源 | 你打开过的窗口 | 你自己绑定的文件夹，实时跟随磁盘变化 |
+| 是否改变窗口行为 | 是 | 否，只做收纳与快速访问 |
+
+两者不冲突，可以同时开。台前调度适合「一整套任务切换」，HolderGent 适合「随手拿一个文件」。
 
 ## 功能
 
 **呼出**
-- 每块屏幕物理左下角各一枚 L 形角标，贴边 8pt 粗、可 ⌥ 拖动缩放（0.7–1.8 倍）
+- 每块屏幕物理左下角各一枚 L 形角标，贴边 8pt 粗，可 ⌥ 拖动缩放（0.7–1.8 倍）
 - 呼出方式二选一：**点击角标**（默认）或 **鼠标滑入左下角触发角**（停留 0.18s 生效）
-- 命中后从角落缩放浮现，面板/抽屉出现时角标自动淡出
+- 命中后从角落缩放浮现，面板出现时角标自动淡出
 
 **分类与内容**
-- 分类可绑定现有文件夹，内容实时跟随磁盘变化（新建/删除 App 立刻刷新）
+- 分类可绑定现有文件夹，内容实时跟随磁盘变化（新建 / 删除 App 立刻刷新）
 - 「应用程序」为纯目录驱动，不再依赖快照；⌘R 手动刷新当前分类
-- 分类可增删、可把文件夹当作标签
-- 面板内可直接浏览子目录，不必跳出 Finder
+- 分类可增删，也可以直接拿一个文件夹当标签
+- 面板内可直接浏览子目录，不必跳出到 Finder
 
 **交互**
-- 拖入：文件、文件夹、App 均可拖进分类
-- 拖出：从面板拖到桌面 / 其他 App
+- 拖入：文件、文件夹、App 都可以拖进分类
+- 拖出：从面板拖到桌面或其他 App
 - 图标滑轨、四边拖拽调整面板尺寸
 - 深色卡片配色，多屏各自记忆位置
 
@@ -44,7 +61,8 @@ macOS 工作空间抽屉：把常用 App、文件夹和文件收进一个随时�
 
 - 源码：`Sources/HolderGent.m`（单文件）
 - 图标：`tools/make_icon.py`（PIL 几何绘制）→ `assets/HolderGent.icns`
-- 当前版本 **1.7.0（build 16）**，Bundle ID `com.wilkins.holdergent`，开机自启由 LaunchAgent 托管
+- 当前版本 **1.7.0（build 16）**，开机自启由 LaunchAgent 托管
+- 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录
 
@@ -56,6 +74,17 @@ build/             编译产物与 DMG（不入库）
 install.sh         安装到 /Applications
 ```
 
----
+## 已知限制
 
-> 内部说明：进度、构建细节与踩坑记录统一维护在本机汇总文档中，不随仓库分发。
+- 呼出用的「滑入角落」需要在系统设置里授予辅助功能权限；只用点击角标则不需要
+- 未做 Apple 公证，首次打开会被 Gatekeeper 拦截一次
+- 面板只负责入口，不搬移原始文件——移动或重命名源文件夹后，分类需要重新指向
+
+## 许可
+
+[MIT](LICENSE)。可以自由使用、修改、分发，包括商用；保留版权声明即可。
+
+## 反馈
+
+- Bug / 建议：GitHub Issues
+- 作者：[@baikaylyn](https://github.com/baikaylyn)
