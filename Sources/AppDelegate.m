@@ -9,9 +9,11 @@
 #import "HotKeyRecorderView.h"
 #import "LeftHandleView.h"
 #import "HubTabButton.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface HubPanelController (KeyboardForward)
 - (BOOL)handlePanelKeyDown:(NSEvent *)event;
+- (void)focusSearchField;
 @end
 
 @interface AppDelegate ()
@@ -133,6 +135,11 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
             } else {
                 [panel hide];
             }
+            return nil;
+        }
+        // ⌘F：聚焦面板内搜索框
+        if ((event.modifierFlags & NSEventModifierFlagCommand) && event.keyCode == 3) {
+            [panel focusSearchField];
             return nil;
         }
         // ⌫ / ←：返回上一级
@@ -317,6 +324,14 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"打开数据文件位置" action:@selector(revealStore) keyEquivalent:@""];
     reveal.target = self;
     [menu addItem:reveal];
+
+    NSMenuItem *exportBackup = [[NSMenuItem alloc] initWithTitle:@"导出配置备份…" action:@selector(exportStoreBackup:) keyEquivalent:@""];
+    exportBackup.target = self;
+    [menu addItem:exportBackup];
+
+    NSMenuItem *importBackup = [[NSMenuItem alloc] initWithTitle:@"从备份导入配置…" action:@selector(importStoreBackup:) keyEquivalent:@""];
+    importBackup.target = self;
+    [menu addItem:importBackup];
 
     [menu addItem:[NSMenuItem separatorItem]];
 
@@ -815,6 +830,47 @@ static BOOL HGControlKeyHeld(void) {
 
 - (void)revealStore {
     [Store.shared revealStoreFile];
+}
+
+- (void)exportStoreBackup:(id)sender {
+    NSSavePanel *panel = [NSSavePanel savePanel];
+    panel.allowedContentTypes = @[[UTType typeWithIdentifier:@"public.json"]];
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.dateFormat = @"yyyyMMdd-HHmm";
+    panel.nameFieldStringValue = [NSString stringWithFormat:@"holdergent-backup-%@.json", [fmt stringFromDate:[NSDate date]]];
+    panel.message = @"导出 HolderGent 配置备份（分类与条目）";
+    if ([panel runModal] != NSModalResponseOK) { return; }
+    NSError *error = nil;
+    if (![Store.shared exportStoreToURL:panel.URL error:&error]) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"导出失败";
+        alert.informativeText = error.localizedDescription ?: @"无法写入备份文件";
+        [alert addButtonWithTitle:@"好"];
+        [alert runModal];
+    }
+}
+
+- (void)importStoreBackup:(id)sender {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowedContentTypes = @[[UTType typeWithIdentifier:@"public.json"]];
+    panel.message = @"选择此前导出的 HolderGent 配置备份";
+    if ([panel runModal] != NSModalResponseOK) { return; }
+    NSAlert *confirm = [[NSAlert alloc] init];
+    confirm.messageText = @"导入将覆盖当前分类与条目";
+    confirm.informativeText = @"建议先导出当前配置备份，再继续。";
+    [confirm addButtonWithTitle:@"导入"];
+    [confirm addButtonWithTitle:@"取消"];
+    if ([confirm runModal] != NSAlertFirstButtonReturn) { return; }
+    NSError *error = nil;
+    if ([Store.shared importStoreFromURL:panel.URL error:&error]) {
+        [_panel refresh];
+    } else {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"导入失败";
+        alert.informativeText = error.localizedDescription ?: @"备份文件无效，未改动当前配置";
+        [alert addButtonWithTitle:@"好"];
+        [alert runModal];
+    }
 }
 
 - (void)quit {

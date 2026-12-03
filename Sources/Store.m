@@ -310,6 +310,64 @@
     return removed;
 }
 
+- (NSArray<NSString *> *)duplicateItemIDsInCurrent {
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSDictionary *item in self.currentItems) {
+        NSString *path = item[@"path"];
+        if (![path isKindOfClass:[NSString class]] || path.length == 0) { continue; }
+        if ([seen containsObject:path]) {
+            NSString *ident = item[@"id"];
+            if ([ident isKindOfClass:[NSString class]]) { [result addObject:ident]; }
+        } else {
+            [seen addObject:path];
+        }
+    }
+    return result;
+}
+
+- (NSInteger)removeDuplicateItemsInCurrent {
+    NSArray<NSString *> *dups = [self duplicateItemIDsInCurrent];
+    if (dups.count == 0) { return 0; }
+    NSMutableSet<NSString *> *dupSet = [NSMutableSet setWithArray:dups];
+    NSMutableArray *items = self.currentWorkspace[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return 0; }
+    NSMutableArray *kept = [NSMutableArray array];
+    for (NSDictionary *item in items) {
+        if (![dupSet containsObject:item[@"id"]]) { [kept addObject:item]; }
+    }
+    self.currentWorkspace[@"items"] = kept;
+    [self save];
+    return (NSInteger)dups.count;
+}
+
+- (BOOL)exportStoreToURL:(NSURL *)url error:(NSError **)error {
+    NSData *data = [NSData dataWithContentsOfFile:[self storePath] options:0 error:error];
+    if (!data) { return NO; }
+    return [data writeToURL:url options:NSDataWritingAtomic error:error];
+}
+
+- (BOOL)importStoreFromURL:(NSURL *)url error:(NSError **)error {
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
+    if (!data) { return NO; }
+    NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:error];
+    if (![root isKindOfClass:[NSDictionary class]]) {
+        if (error) { *error = [NSError errorWithDomain:@"HolderGent" code:2 userInfo:@{NSLocalizedDescriptionKey:@"备份文件不是有效的配置"}]; }
+        return NO;
+    }
+    NSArray *saved = root[@"workspaces"];
+    if (![saved isKindOfClass:[NSArray class]] || saved.count == 0) {
+        if (error) { *error = [NSError errorWithDomain:@"HolderGent" code:3 userInfo:@{NSLocalizedDescriptionKey:@"备份里没有分类数据"}]; }
+        return NO;
+    }
+    if (![data writeToFile:[self storePath] atomically:YES]) {
+        if (error) { *error = [NSError errorWithDomain:@"HolderGent" code:4 userInfo:@{NSLocalizedDescriptionKey:@"写入配置失败"}]; }
+        return NO;
+    }
+    [self load];
+    return YES;
+}
+
 - (void)markItemOpened:(NSString *)identifier {
     NSMutableArray *items = self.currentWorkspace[@"items"];
     if (![items isKindOfClass:[NSMutableArray class]]) { return; }

@@ -8,7 +8,7 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.9.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.9.1-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -56,16 +56,17 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 **条目**
 - 拖入：文件、文件夹、App 都可以拖进分类；拖出：从面板拖到桌面或其他 App
-- 搜索框按名称实时过滤；方向键移动选中、回车打开、Esc 收起
+- 搜索框按名称实时过滤（`⌘F` 聚焦）；方向键移动选中、回车打开、`⌫` 移除选中、Esc 收起
 - 排序：手动拖拽换位，或按名称 / 日期 / 类型 / 大小 / 最近使用排列；常用条目可置顶
 - 网格 / 列表视图一键切换，列表每行一条、图标居左；条目可隐藏，需要时在「管理隐藏条目」里恢复
-- 运行中的 App 显示指示点；失效条目置灰标记「已丢失」，可一键清理
+- 运行中的 App 显示指示点；失效条目置灰标记「已丢失」，可一键清理；重复条目也可一键清理
+- 菜单栏可导出 / 导入 JSON 配置备份，换机器不丢分类与条目
 - 右键可「拷贝文件」（到访达 ⌘V 粘贴）或拷贝路径；图标下显示类型 / 大小副标题
 - 图标滑轨、四边拖拽调整面板尺寸，多屏各自记忆位置
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.9.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.9.1.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 

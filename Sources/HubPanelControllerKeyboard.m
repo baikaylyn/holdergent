@@ -59,6 +59,23 @@
     [self openItem:_grid.items[index]];
 }
 
+- (void)focusSearchField {
+    [self.panelWindow makeFirstResponder:_searchField];
+    [_searchField selectText:nil];
+}
+
+- (void)removeSelectedItem {
+    NSInteger count = (NSInteger)_grid.items.count;
+    if (_selectedIndex < 0 || _selectedIndex >= count) { return; }
+    NSDictionary *item = _grid.items[_selectedIndex];
+    NSString *identifier = item[@"id"];
+    if (identifier.length == 0) { return; }
+    [Store.shared removeItemWithID:identifier];
+    _selectedIndex = -1;
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+}
+
 /// 搜索框聚焦时，方向键 / 回车由输入框命令回调兜底转发到网格导航
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector {
     if (commandSelector == @selector(moveLeft:))  { [self moveSelectionByRow:0 column:-1]; return YES; }
@@ -71,6 +88,13 @@
 
 /// 返回 YES 表示按键已被面板导航处理；Esc / ⌫ 仍由 AppDelegate 监听先行处理。
 - (BOOL)handlePanelKeyDown:(NSEvent *)event {
+    // ⌫：非浏览态、焦点不在搜索框时移除当前选中条目；浏览态交回监听层返回上一级
+    if (event.keyCode == 51) {
+        if ([self isBrowsing]) { return NO; }
+        if (self.panelWindow.firstResponder == _searchField) { return NO; }
+        [self removeSelectedItem];
+        return YES;
+    }
     switch (event.keyCode) {
         case 123: [self moveSelectionByRow:0 column:-1]; return YES;  // ←
         case 124: [self moveSelectionByRow:0 column:1];  return YES;  // →

@@ -25,7 +25,7 @@ if [ ! -x "$BIN" ]; then
     exit 2
 fi
 
-echo "① 自检（Store 18 项 + 角标 8 项）"
+echo "① 自检（Store + 角标）"
 SELF="$("$BIN" --selftest "$OUT/handle-sheet.png" 2>&1)"
 RC=$?
 echo "$SELF" | grep -c "✓" | sed 's/^/   通过项：/'

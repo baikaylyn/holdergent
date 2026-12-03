@@ -54,6 +54,23 @@ int HGStoreSelfTest(void) {
         [st clearCurrent];
         HG_CHECK(st.currentItems.count == 0, "清空后为 0");
 
+        // 重复条目：手动写入两条同路径，应只检出并清理后写入的那条
+        [st addURLs:@[[NSURL fileURLWithPath:f1]]];
+        NSMutableArray *items = st.currentWorkspace[@"items"];
+        [items addObject:@{ @"id": [[NSUUID UUID] UUIDString], @"path": f1, @"addedAt": @0 }];
+        HG_CHECK(st.currentItems.count == 2, "手动写入重复条目为 2");
+        HG_CHECK([st duplicateItemIDsInCurrent].count == 1, "检出 1 条重复");
+        NSInteger dupRemoved = [st removeDuplicateItemsInCurrent];
+        HG_CHECK(dupRemoved == 1 && st.currentItems.count == 1, "清理重复后剩 1");
+
+        // 备份导出 / 导入到另一个临时 store
+        NSString *backup = [dir stringByAppendingPathComponent:@"backup.json"];
+        NSError *backupErr = nil;
+        HG_CHECK([st exportStoreToURL:[NSURL fileURLWithPath:backup] error:&backupErr], "导出备份成功");
+        Store *restored = [[Store alloc] initWithStorePath:[dir stringByAppendingPathComponent:@"restore.json"]];
+        HG_CHECK([restored importStoreFromURL:[NSURL fileURLWithPath:backup] error:&backupErr], "从备份导入成功");
+        HG_CHECK(restored.currentItems.count == st.currentItems.count, "导入后条目数一致");
+
         [st save];
         HG_CHECK([fm fileExistsAtPath:storeFile], "save 写出 store.json");
 

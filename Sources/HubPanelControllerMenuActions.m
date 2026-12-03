@@ -203,6 +203,13 @@ static NSString *HubMenuItemDisplayName(NSDictionary *item) {
     clean.enabled = [self hasMissingItems];
     [menu addItem:clean];
 
+    NSMenuItem *dup = [[NSMenuItem alloc] initWithTitle:@"清理重复条目"
+                                                action:@selector(cleanDuplicateItems:)
+                                         keyEquivalent:@""];
+    dup.target = self;
+    dup.enabled = [self hasDuplicateItems];
+    [menu addItem:dup];
+
     NSArray<NSDictionary *> *hidden = [Store.shared hiddenItemsInCurrent];
     if (hidden.count > 0) {
         [menu addItem:[NSMenuItem separatorItem]];
@@ -258,6 +265,19 @@ static NSString *HubMenuItemDisplayName(NSDictionary *item) {
     [self layoutForCurrentSize];
     if (removed > 0) {
         [self flashBadgeText:[NSString stringWithFormat:@"已清理 %ld 个失效条目", (long)removed]];
+    }
+}
+
+- (BOOL)hasDuplicateItems {
+    return [Store.shared duplicateItemIDsInCurrent].count > 0;
+}
+
+- (void)cleanDuplicateItems:(id)sender {
+    NSInteger removed = [Store.shared removeDuplicateItemsInCurrent];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+    if (removed > 0) {
+        [self flashBadgeText:[NSString stringWithFormat:@"已清理 %ld 个重复条目", (long)removed]];
     }
 }
 

@@ -68,6 +68,14 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
 - (void)moveItemWithID:(NSString *)sourceID beforeItemID:(NSString *)targetID;
 /// 清理当前分类里源文件已不存在的悬空条目，返回清理条数
 - (NSInteger)cleanMissingItems;
+/// 当前分类里同路径重复条目的 ID（每组保留首个，其余为待清理）
+- (NSArray<NSString *> *)duplicateItemIDsInCurrent;
+/// 清理当前分类重复条目，返回清理条数
+- (NSInteger)removeDuplicateItemsInCurrent;
+/// 导出配置到指定文件 URL；写入失败返回 NO
+- (BOOL)exportStoreToURL:(NSURL *)url error:(NSError **)error;
+/// 从指定备份文件导入配置（校验结构后覆盖），失败返回 NO 并填 error
+- (BOOL)importStoreFromURL:(NSURL *)url error:(NSError **)error;
 - (void)save;
 - (void)revealStoreFile;
 /// 新建工作空间（追加到末尾并切过去），返回新下标

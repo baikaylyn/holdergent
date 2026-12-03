@@ -173,6 +173,8 @@
 - (void)updateSelectionVisual;
 - (void)scrollSelectedToVisible;
 - (NSInteger)gridColumnCount;
+- (void)focusSearchField;
+- (void)removeSelectedItem;
 @end
 
 @interface HubPanelController (MenuActions)
@@ -197,6 +199,8 @@
 - (void)refreshViewToggleIcon;
 - (NSMenu *)hiddenItemsMenu;
 - (void)unhideSelected:(NSMenuItem *)sender;
+- (BOOL)hasDuplicateItems;
+- (void)cleanDuplicateItems:(id)sender;
 @end
 
 @interface HubPanelController (DragDrop)
