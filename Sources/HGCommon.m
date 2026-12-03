@@ -13,7 +13,7 @@ CGFloat HubMaxPanelWidth(void) {
     return MIN(1280.0, MAX(720.0, visible - 120.0));
 }
 
-const CGFloat kPanelRadius = 28.0;
+const CGFloat kPanelRadius = 22.0;
 const CGFloat kItemWidth = 114.0;
 const CGFloat kItemHeight = 122.0;
 const CGFloat kGridPadding = 10.0;
@@ -21,37 +21,53 @@ const CGFloat kGridSpacing = 8.0;
 const CGFloat kPathBarHeight = 22.0;
 const CGFloat kPathBarGap = 6.0;
 
-#pragma mark - 配色（深色卡片风，对齐「流量监控器-联通版」）
+#pragma mark - 配色（实色黑底：不透明、不透壁纸，条目无托底）
 
-/// 玻璃底色：中性深灰（叠在毛玻璃上，留一点透亮，不是纯黑板的死黑）
+/// 底色：近黑深灰（#111214），实色不透明，不再透出背后壁纸
 NSColor *HubPageColor(void) {
-    return [NSColor colorWithSRGBRed:0.098 green:0.102 blue:0.112 alpha:1.0];
+    return [NSColor colorWithSRGBRed:0.067 green:0.071 blue:0.078 alpha:1.0];
 }
-/// 玻璃不透明度：太高会闷成实心、太低壁纸会脏
+/// 底色不透明度：1.0 实色，毛玻璃透出被彻底盖住
 CGFloat HubGlassTintAlpha(void) {
-    return 0.62;
+    return 1.0;
 }
-/// 玻璃上的一层白雾（按钮 / 选中胶囊底）
+/// 玻璃上的一层白雾（按钮 / 输入框底）
 NSColor *HubCardColor(void) {
-    return [NSColor colorWithWhite:1.0 alpha:0.10];
+    return [NSColor colorWithWhite:1.0 alpha:0.08];
 }
-/// 悬浮 / 选中时更亮一点的白雾
+/// 悬浮时更亮一点的白雾
 NSColor *HubCardColorHover(void) {
-    return [NSColor colorWithWhite:1.0 alpha:0.17];
+    return [NSColor colorWithWhite:1.0 alpha:0.14];
 }
-/// 描边：玻璃边缘的亮线（浅色玻璃靠白线立起来，深色线会像脏边）
+/// 描边：深底上的细亮白线
 NSColor *HubCardStroke(void) {
-    return [NSColor colorWithWhite:1.0 alpha:0.20];
+    return [NSColor colorWithWhite:1.0 alpha:0.12];
 }
-/// 主文字
+/// 网格条目默认底：极简无托底，透明，图标直接落在黑底上
+NSColor *HubItemCardColor(void) {
+    return [NSColor clearColor];
+}
+/// 网格条目默认描边：无托底即无边
+NSColor *HubItemCardStroke(void) {
+    return [NSColor clearColor];
+}
+/// 条目悬浮：极淡中性白微亮
+NSColor *HubItemHoverColor(void) {
+    return [NSColor colorWithWhite:1.0 alpha:0.08];
+}
+/// 条目选中：品牌青淡染底
+NSColor *HubItemSelectedFill(void) {
+    return [HubAccentTeal() colorWithAlphaComponent:0.10];
+}
+/// 主文字（深底近白）
 NSColor *HubTextPrimary(void) {
-    return [NSColor colorWithWhite:1.0 alpha:0.96];
+    return [NSColor colorWithWhite:1.0 alpha:0.95];
 }
-/// 次要文字
+/// 次要文字（深底浅灰）
 NSColor *HubTextSecondary(void) {
-    return [NSColor colorWithWhite:1.0 alpha:0.70];
+    return [NSColor colorWithWhite:1.0 alpha:0.60];
 }
-/// 青色强调（进度条 / 选中）
+/// 青色强调（进度条 / 选中 / 运行点）
 NSColor *HubAccentTeal(void) {
     return [NSColor colorWithSRGBRed:0.21 green:0.78 blue:0.73 alpha:1.0];
 }

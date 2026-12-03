@@ -10,6 +10,10 @@
 #import "LeftHandleView.h"
 #import "HubTabButton.h"
 
+@interface HubPanelController (KeyboardForward)
+- (BOOL)handlePanelKeyDown:(NSEvent *)event;
+@end
+
 @interface AppDelegate ()
 - (void)addItems;
 - (void)rebuildMenu;
@@ -44,6 +48,12 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     CFTimeInterval _cornerEnteredAt;
     // 离开面板框自动收起：刚弹出的宽限截止时刻，避免弹出瞬间鼠标还在框外被立刻关掉
     CFTimeInterval _hoverGraceUntil;
+    // 弹出后鼠标是否曾进入过面板框（触发角弹出时鼠标还在角落，未进框前不算「离开」）
+    BOOL _hasEnteredPanel;
+    // 连续落在框外的轮询次数：滞回防抖，避免贴边抖动误收
+    NSInteger _outsideStreak;
+    // 本次面板弹出的时刻：未进过面板时给一段移入窗口，超时仍在外才收起
+    CFTimeInterval _shownAt;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -55,9 +65,16 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
         AppDelegate *strongSelf = weakSelf;
         [strongSelf showHandles:!shown animated:YES];
         if (shown) {
-            strongSelf->_hoverGraceUntil = CACurrentMediaTime() + 0.35;
+            CFTimeInterval now = CACurrentMediaTime();
+            strongSelf->_hoverGraceUntil = now + 0.6;
+            strongSelf->_shownAt = now;
+            strongSelf->_hasEnteredPanel = NO;
+            strongSelf->_outsideStreak = 0;
         } else {
             strongSelf->_hoverGraceUntil = 0;
+            strongSelf->_shownAt = 0;
+            strongSelf->_hasEnteredPanel = NO;
+            strongSelf->_outsideStreak = 0;
         }
     };
 
@@ -125,6 +142,8 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
                 return nil;
             }
         }
+        // 方向键 / 回车：网格键盘导航（搜索框内同样按列表项移动）
+        if ([panel handlePanelKeyDown:event]) { return nil; }
         return event;
     }];
 
@@ -547,14 +566,35 @@ static BOOL HGControlKeyHeld(void) {
     if (HGControlKeyHeld()) { return; }
     // 拖拽文件 / 拖抽屉路过框外时不要抢着关
     if ([NSEvent pressedMouseButtons] != 0) { return; }
-    if (CACurrentMediaTime() < _hoverGraceUntil) { return; }
 
     NSWindow *win = [_panel panelWindow];
     if (!win) { return; }
-    // 6pt 缓冲：鼠标贴边抖动不会立刻触发收起
-    NSRect frame = NSInsetRect(win.frame, -6.0, -6.0);
+    // 10pt 缓冲：鼠标贴边抖动不会立刻判离开
+    NSRect frame = NSInsetRect(win.frame, -10.0, -10.0);
     NSPoint mouse = [NSEvent mouseLocation];
-    if (!NSPointInRect(mouse, frame)) {
+    BOOL inside = NSPointInRect(mouse, frame);
+
+    if (inside) {
+        _hasEnteredPanel = YES;
+        _outsideStreak = 0;
+        return;
+    }
+
+    CFTimeInterval now = CACurrentMediaTime();
+
+    // 触发角刚弹出，鼠标还在角落、尚未进入面板：给一段移入窗口，
+    // 在此之前不算离开；只有超时仍没进框才收起。
+    if (!_hasEnteredPanel) {
+        if (now - _shownAt < 1.2) { return; }
+        HubLog(@"hover leave (never entered) -> hide");
+        [_panel hideIfVisible];
+        return;
+    }
+
+    // 已进过面板：过了宽限期后，连续两次轮询落在框外才收起（滞回防抖）
+    if (now < _hoverGraceUntil) { return; }
+    _outsideStreak++;
+    if (_outsideStreak >= 2) {
         HubLog(@"hover leave -> hide");
         [_panel hideIfVisible];
     }

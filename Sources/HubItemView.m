@@ -7,6 +7,7 @@
 
 @implementation HubItemView {
     NSPoint _dragOrigin;
+    BOOL _selected;
 }
 
 - (instancetype)initWithItem:(NSDictionary *)item controller:(id<HubPanelActions>)controller {
@@ -16,13 +17,16 @@
     _controller = controller;
 
     self.wantsLayer = YES;
-    self.layer.cornerRadius = 12.0;
+    self.layer.cornerRadius = 14.0;
     if ([self.layer respondsToSelector:@selector(setCornerCurve:)]) {
         self.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    // 格子本身不画底：只在悬浮/拖放时浮出一层浅底，避免整屏方框
-    self.layer.backgroundColor = NSColor.clearColor.CGColor;
+    // 极简无托底：默认不垫卡片底、不描边、不投影，图标直接落在毛玻璃上；
+    // 悬浮 / 选中 / 拖放时在 applyHoverVisualAnimated 逐层加极淡中性或青染底。
+    self.layer.shadowOpacity = 0.0;
+    self.layer.backgroundColor = HubItemCardColor().CGColor;
     self.layer.borderWidth = 0.0;
+    self.layer.borderColor = HubItemCardStroke().CGColor;
 
     _iconView = [[NSImageView alloc] initWithFrame:NSZeroRect];
     _iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -31,16 +35,50 @@
 
     NSTextField *label = [NSTextField labelWithString:[self displayName]];
     CGFloat fontSize = MAX(9.5, MIN(14.0, 11.5 * HubIconScale()));
-    label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightMedium];
+    label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightRegular];
     label.textColor = HubTextPrimary();
     label.alignment = NSTextAlignmentCenter;
     label.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    label.maximumNumberOfLines = 2;
-    label.cell.wraps = YES;
+    label.maximumNumberOfLines = 1;
+    label.cell.wraps = NO;
     _label = label;
     [self addSubview:_label];
 
+    NSTextField *sub = [NSTextField labelWithString:[self subtitleText]];
+    CGFloat subSize = MAX(8.0, MIN(10.0, 8.5 * HubIconScale()));
+    sub.font = [NSFont systemFontOfSize:subSize weight:NSFontWeightRegular];
+    sub.textColor = HubTextSecondary();
+    sub.alignment = NSTextAlignmentCenter;
+    sub.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    sub.maximumNumberOfLines = 1;
+    sub.cell.wraps = NO;
+    _subLabel = sub;
+    [self addSubview:_subLabel];
+
+    // 运行中指示点：默认隐藏，仅 .app 条目在运行时显示；去掉白边，贴图标右上角更精致
+    _runningDot = [[NSView alloc] initWithFrame:NSZeroRect];
+    _runningDot.wantsLayer = YES;
+    _runningDot.layer.cornerRadius = 3.5;
+    if ([_runningDot.layer respondsToSelector:@selector(setCornerCurve:)]) {
+        _runningDot.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _runningDot.layer.backgroundColor = HubAccentTeal().CGColor;
+    _runningDot.layer.borderWidth = 0.0;
+    _runningDot.hidden = YES;
+    [self addSubview:_runningDot];
+
+    [self applyMissingVisual];
     return self;
+}
+
+/// 这个条目是不是一个 .app 包（只有 App 才标运行态）
+- (BOOL)isAppBundle {
+    NSString *path = self.item[@"path"];
+    return [path.pathExtension.lowercaseString isEqualToString:@"app"];
+}
+
+- (void)setRunning:(BOOL)running {
+    _runningDot.hidden = !(running && [self isAppBundle]);
 }
 
 - (NSString *)displayName {
@@ -50,6 +88,40 @@
         return last.stringByDeletingPathExtension;
     }
     return last;
+}
+
+- (BOOL)isMissing { return [self.item[@"missing"] boolValue]; }
+- (BOOL)isPinned { return [self.item[@"pinned"] boolValue]; }
+
+static NSString *HubFormatByteCount(long long bytes) {
+    if (bytes <= 0) { return @""; }
+    double kb = bytes / 1024.0;
+    if (kb < 1024.0) { return [NSString stringWithFormat:@"%lld KB", (long long)round(kb)]; }
+    double mb = kb / 1024.0;
+    if (mb < 1024.0) { return [NSString stringWithFormat:@"%.1f MB", mb]; }
+    double gb = mb / 1024.0;
+    return [NSString stringWithFormat:@"%.2f GB", gb];
+}
+
+- (NSString *)subtitleText {
+    if ([self isMissing]) { return @"已丢失"; }
+    if ([self isBrowsable]) { return @"文件夹"; }
+    NSString *last = [self.item[@"path"] lastPathComponent];
+    if ([last.pathExtension.lowercaseString isEqualToString:@"app"]) { return @"App"; }
+    NSNumber *size = self.item[@"size"];
+    if (size) {
+        NSString *formatted = HubFormatByteCount(size.longLongValue);
+        if (formatted.length > 0) { return formatted; }
+    }
+    NSString *ext = last.pathExtension;
+    return ext.length > 0 ? ext.uppercaseString : @"";
+}
+
+- (void)applyMissingVisual {
+    BOOL missing = [self isMissing];
+    self.iconView.alphaValue = missing ? 0.4 : 1.0;
+    self.label.textColor = missing ? HubTextSecondary() : HubTextPrimary();
+    self.subLabel.textColor = HubTextSecondary();
 }
 
 - (NSURL *)fileURL {
@@ -68,13 +140,25 @@
     CGFloat side = MIN(HubIconSide(), MAX(20.0, w - 12.0));
     CGFloat topPad = round(12.0 * MAX(0.8, scale));
     self.iconView.frame = NSMakeRect(round((w - side) / 2.0), h - topPad - side, side, side);
-    self.label.frame = NSMakeRect(2.0, 6.0, w - 4.0, MAX(0.0, h - topPad - side - 6.0));
+
+    CGFloat subH = round(12.0 * scale);
+    CGFloat labelH = round(18.0 * scale);
+    self.subLabel.frame = NSMakeRect(2.0, 4.0, w - 4.0, subH);
+    self.label.frame = NSMakeRect(2.0, 4.0 + subH + 2.0, w - 4.0, labelH);
+
+    // 运行点贴图标右上角，略微探出图标边缘
+    CGFloat dot = 7.0;
+    self.runningDot.frame = NSMakeRect(round((w + side) / 2.0 - dot + 2.0), h - topPad - dot + 2.0, dot, dot);
 }
 
 - (void)applyIconScale {
     CGFloat fontSize = MAX(9.5, MIN(14.0, 11.5 * HubIconScale()));
     if (fabs(self.label.font.pointSize - fontSize) > 0.05) {
-        self.label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightMedium];
+        self.label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightRegular];
+    }
+    CGFloat subSize = MAX(8.0, MIN(10.0, 8.5 * HubIconScale()));
+    if (fabs(self.subLabel.font.pointSize - subSize) > 0.05) {
+        self.subLabel.font = [NSFont systemFontOfSize:subSize weight:NSFontWeightRegular];
     }
     [self layoutContents];
 }
@@ -97,19 +181,46 @@
     [self applyHoverVisualAnimated:animated];
 }
 
+- (void)setSelected:(BOOL)selected {
+    if (_selected == selected) { return; }
+    _selected = selected;
+    [self applyHoverVisualAnimated:YES];
+}
+
 - (void)applyHoverVisualAnimated:(BOOL)animated {
     CGFloat scale = 1.0;
-    if (_dropTarget) { scale = 1.09; }
-    else if (_hovered) { scale = 1.045; }
+    if (_dropTarget) { scale = 1.06; }
+    else if (_selected || _hovered) { scale = 1.03; }
+
+    NSColor *background;
+    NSColor *borderColor;
+    CGFloat borderWidth = 0.0;
+    if (_dropTarget) {
+        background = [HubAccentTeal() colorWithAlphaComponent:0.14];
+        borderColor = [HubAccentTeal() colorWithAlphaComponent:0.80];
+        borderWidth = 1.2;
+    }
+    else if (_selected) {
+        background = HubItemSelectedFill();
+        borderColor = [HubAccentTeal() colorWithAlphaComponent:0.55];
+        borderWidth = 1.0;
+    }
+    else if (_hovered) {
+        background = HubItemHoverColor();
+        borderColor = [NSColor clearColor];
+    }
+    else {
+        background = HubItemCardColor();
+        borderColor = HubItemCardStroke();
+    }
 
     [CATransaction begin];
-    [CATransaction setAnimationDuration:animated ? (_hovered || _dropTarget ? 0.09 : 0.12) : 0.0];
+    [CATransaction setAnimationDuration:animated ? (_hovered || _dropTarget || _selected ? 0.09 : 0.12) : 0.0];
     [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut]];
     self.layer.transform = CATransform3DMakeScale(scale, scale, 1.0);
-    self.layer.backgroundColor = (_dropTarget ? [HubAccentTeal() colorWithAlphaComponent:0.14]
-                                              : [NSColor colorWithWhite:1.0 alpha:(_hovered ? 0.06 : 0.0)]).CGColor;
-    self.layer.borderWidth = _dropTarget ? 1.5 : 0.0;
-    self.layer.borderColor = HubAccentTeal().CGColor;
+    self.layer.backgroundColor = background.CGColor;
+    self.layer.borderWidth = borderWidth;
+    self.layer.borderColor = borderColor.CGColor;
     [CATransaction commit];
 }
 
@@ -156,6 +267,15 @@
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     if (hypot(point.x - _dragOrigin.x, point.y - _dragOrigin.y) <= 3.0) { return; }
 
+    // 手动排序的引用型分类：网格内悬停即换位；落到网格外再回退为文件拖出
+    if ([self.controller canReorderCurrentWorkspace]) {
+        HubItemView *target = [self.controller itemViewAtWindowPoint:event.locationInWindow];
+        if (target && target != self) {
+            [self.controller reorderItemView:self toItemView:target];
+        }
+        return;
+    }
+
     NSPasteboardItem *pasteboardItem = [[NSPasteboardItem alloc] init];
     [pasteboardItem setString:[self fileURL].absoluteString forType:NSPasteboardTypeFileURL];
     NSDraggingItem *draggingItem = [[NSDraggingItem alloc] initWithPasteboardWriter:pasteboardItem];
@@ -183,23 +303,26 @@
 
 - (void)rightMouseDown:(NSEvent *)event {
     BOOL browsing = [self.item[@"mode"] isEqualToString:@"browse"];
+    BOOL missing = [self isMissing];
     NSMenu *menu = [[NSMenu alloc] init];
 
-    NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"打开" action:@selector(openDefault:) keyEquivalent:@""];
-    open.target = self;
-    [menu addItem:open];
+    if (!missing) {
+        NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"打开" action:@selector(openDefault:) keyEquivalent:@""];
+        open.target = self;
+        [menu addItem:open];
 
-    if ([self isBrowsable]) {
-        NSMenuItem *browse = [[NSMenuItem alloc] initWithTitle:@"在面板中浏览" action:@selector(browseInPanel:) keyEquivalent:@""];
-        browse.target = self;
-        [menu addItem:browse];
+        if ([self isBrowsable]) {
+            NSMenuItem *browse = [[NSMenuItem alloc] initWithTitle:@"在面板中浏览" action:@selector(browseInPanel:) keyEquivalent:@""];
+            browse.target = self;
+            [menu addItem:browse];
+        }
+
+        NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"在访达中显示" action:@selector(revealInFinder:) keyEquivalent:@""];
+        reveal.target = self;
+        [menu addItem:reveal];
+
+        [menu addItem:[NSMenuItem separatorItem]];
     }
-
-    NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"在访达中显示" action:@selector(revealInFinder:) keyEquivalent:@""];
-    reveal.target = self;
-    [menu addItem:reveal];
-
-    [menu addItem:[NSMenuItem separatorItem]];
 
     if (browsing) {
         NSString *name = Store.shared.currentWorkspace[@"name"] ?: @"工作空间";
@@ -209,20 +332,42 @@
         add.target = self;
         [menu addItem:add];
     } else {
+        if (!missing) {
+            NSString *pinTitle = [self isPinned] ? @"取消置顶" : @"置顶";
+            NSMenuItem *pin = [[NSMenuItem alloc] initWithTitle:pinTitle action:@selector(togglePin:) keyEquivalent:@""];
+            pin.target = self;
+            [menu addItem:pin];
+        }
         NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"从工作空间移除" action:@selector(removeFromWorkspace:) keyEquivalent:@""];
         remove.target = self;
         [menu addItem:remove];
+    }
+
+    if (!missing) {
+        NSMenuItem *copyFile = [[NSMenuItem alloc] initWithTitle:@"拷贝文件" action:@selector(copyFile:) keyEquivalent:@""];
+        copyFile.target = self;
+        [menu addItem:copyFile];
     }
 
     NSMenuItem *copyPath = [[NSMenuItem alloc] initWithTitle:@"拷贝路径" action:@selector(copyPath:) keyEquivalent:@""];
     copyPath.target = self;
     [menu addItem:copyPath];
 
-    NSMenuItem *trash = [[NSMenuItem alloc] initWithTitle:@"移到废纸篓" action:@selector(moveToTrash:) keyEquivalent:@""];
-    trash.target = self;
-    [menu addItem:trash];
+    if (!missing) {
+        NSMenuItem *trash = [[NSMenuItem alloc] initWithTitle:@"移到废纸篓" action:@selector(moveToTrash:) keyEquivalent:@""];
+        trash.target = self;
+        [menu addItem:trash];
+    }
 
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+}
+
+- (void)togglePin:(id)sender {
+    [self.controller togglePinItem:self.item];
+}
+
+- (void)copyFile:(id)sender {
+    [self.controller copyFileToPasteboard:self.item];
 }
 
 - (void)openDefault:(id)sender {

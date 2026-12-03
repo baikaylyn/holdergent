@@ -9,12 +9,14 @@
     CGFloat topMargin = 18.0;
     CGFloat headerHeight = 30.0;
     CGFloat headerGap = 10.0;
+    CGFloat searchBarHeight = 26.0;
+    CGFloat searchBarGap = 6.0;
     CGFloat dividerHeight = 1.0;
     CGFloat contentGap = 8.0;
     CGFloat bottomMargin = 16.0;
     BOOL browsing = [self isBrowsing];
     CGFloat pathChrome = browsing ? (kPathBarHeight + kPathBarGap) : 0.0;
-    CGFloat chrome = topMargin + headerHeight + headerGap + pathChrome + dividerHeight + contentGap + bottomMargin;
+    CGFloat chrome = topMargin + headerHeight + headerGap + searchBarHeight + searchBarGap + pathChrome + dividerHeight + contentGap + bottomMargin;
 
     CGFloat width = Store.shared.preferredWidth;
     if (width <= 0) {
@@ -74,6 +76,8 @@
     CGFloat topMargin = 18.0;
     CGFloat headerHeight = 30.0;
     CGFloat headerGap = 10.0;
+    CGFloat searchBarHeight = 26.0;
+    CGFloat searchBarGap = 6.0;
     CGFloat dividerHeight = 1.0;
     CGFloat contentGap = 8.0;
     CGFloat bottomMargin = 16.0;
@@ -85,6 +89,8 @@
 
     _header.frame = NSMakeRect(sideMargin, h - topMargin - headerHeight, innerWidth, headerHeight);
     CGFloat cursorY = h - topMargin - headerHeight - headerGap;
+    _searchField.frame = NSMakeRect(sideMargin, cursorY - searchBarHeight, innerWidth - 4.0, searchBarHeight);
+    cursorY -= (searchBarHeight + searchBarGap);
     if (browsing) {
         _pathBar.hidden = NO;
         _pathBar.frame = NSMakeRect(sideMargin, cursorY - kPathBarHeight, innerWidth - 4.0, kPathBarHeight);
@@ -101,7 +107,11 @@
         [_scroll.contentView setBoundsOrigin:NSMakePoint(0.0, _scroll.contentView.bounds.origin.y)];
     }
 
-    _emptyLabel.stringValue = browsing ? @"这个文件夹是空的" : @"把文件或文件夹拖进来，或点上方 + 新建分类";
+    if (_searchText.length > 0) {
+        _emptyLabel.stringValue = [NSString stringWithFormat:@"没有匹配「%@」的项目", _searchText];
+    } else {
+        _emptyLabel.stringValue = browsing ? @"这个文件夹是空的" : @"把文件或文件夹拖进来，或点上方 + 新建分类";
+    }
     _emptyLabel.frame = NSMakeRect(sideMargin, NSMidY(_scroll.frame) - 10.0, innerWidth, 20.0);
     _emptyLabel.hidden = (_grid.items.count > 0);
 

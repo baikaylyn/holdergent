@@ -112,6 +112,10 @@
     if (root[@"iconScale"]) {
         _iconScale = MAX(0.65, MIN(1.6, [root[@"iconScale"] doubleValue]));
     }
+    if (root[@"sortMode"]) {
+        NSInteger mode = [root[@"sortMode"] integerValue];
+        _sortMode = (mode >= HubSortManual && mode <= HubSortSize) ? mode : HubSortManual;
+    }
     [self migrateApplicationsWorkspace];
 }
 
@@ -163,7 +167,8 @@
         @"cornerActivationMode": @(self.cornerActivationMode),
         @"hotCornerEnabled": @(self.hotCornerEnabled),
         @"handleScale": @(self.handleScale),
-        @"iconScale": @(self.iconScale)
+        @"iconScale": @(self.iconScale),
+        @"sortMode": @(self.sortMode)
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingPrettyPrinted error:NULL];
     [data writeToFile:[self storePath] atomically:YES];
@@ -209,7 +214,11 @@
         NSString *path = url.URLByStandardizingPath.path;
         if (path.length == 0 || [existing containsObject:path]) { continue; }
         [existing addObject:path];
-        [items addObject:@{ @"id": [[NSUUID UUID] UUIDString], @"path": path }];
+        [items addObject:@{
+            @"id": [[NSUUID UUID] UUIDString],
+            @"path": path,
+            @"addedAt": @([NSDate date].timeIntervalSince1970)
+        }];
     }
     workspace[@"items"] = items;
     if (!silently) { [self save]; }
@@ -236,6 +245,65 @@
 - (void)clearCurrent {
     [self currentWorkspace][@"items"] = [NSMutableArray array];
     [self save];
+}
+
+- (BOOL)isItemPinnedWithID:(NSString *)identifier {
+    for (NSDictionary *item in self.currentItems) {
+        if ([item[@"id"] isEqual:identifier]) { return [item[@"pinned"] boolValue]; }
+    }
+    return NO;
+}
+
+- (void)setItemPinned:(BOOL)pinned itemID:(NSString *)identifier {
+    NSMutableArray *items = self.currentWorkspace[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
+    for (NSMutableDictionary *item in items) {
+        if ([item[@"id"] isEqual:identifier]) {
+            if (pinned) { item[@"pinned"] = @YES; } else { [item removeObjectForKey:@"pinned"]; }
+            break;
+        }
+    }
+    [self save];
+}
+
+- (void)moveItemWithID:(NSString *)sourceID beforeItemID:(NSString *)targetID {
+    NSMutableDictionary *ws = self.currentWorkspace;
+    NSMutableArray *items = ws[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
+    NSInteger source = -1, target = -1;
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        NSString *iid = items[i][@"id"];
+        if ([iid isEqual:sourceID]) { source = i; }
+        if ([iid isEqual:targetID]) { target = i; }
+    }
+    if (source < 0 || target < 0 || source == target) { return; }
+    id obj = items[source];
+    [items removeObjectAtIndex:source];
+    // 移除源条目后，目标下标若在其后需回退一位
+    if (target > source) { target -= 1; }
+    NSInteger insertAt = MIN(MAX(0, target), (NSInteger)items.count);
+    [items insertObject:obj atIndex:insertAt];
+    ws[@"items"] = items;
+    [self save];
+}
+
+- (NSInteger)cleanMissingItems {
+    NSMutableDictionary *ws = self.currentWorkspace;
+    NSMutableArray *items = ws[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return 0; }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSMutableArray *kept = [NSMutableArray array];
+    NSInteger removed = 0;
+    for (NSDictionary *item in items) {
+        NSString *path = item[@"path"];
+        if ([path isKindOfClass:[NSString class]] && path.length > 0 && [fm fileExistsAtPath:path]) {
+            [kept addObject:item];
+        } else {
+            removed++;
+        }
+    }
+    if (removed > 0) { ws[@"items"] = kept; [self save]; }
+    return removed;
 }
 
 #pragma mark 工作空间增删改

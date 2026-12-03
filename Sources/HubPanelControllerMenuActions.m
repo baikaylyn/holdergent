@@ -161,4 +161,61 @@
     [self flashBadgeText:[NSString stringWithFormat:@"已加入「%@」", Store.shared.currentWorkspace[@"name"] ?: @"工作空间"]];
 }
 
+#pragma mark 排序与失效清理
+
+- (void)sortMenuTapped:(NSButton *)sender {
+    NSMenu *menu = [self sortMenu];
+    [menu popUpMenuPositioningItem:nil
+                        atLocation:NSMakePoint(0, NSHeight(sender.bounds) + 6.0)
+                            inView:sender];
+}
+
+- (NSMenu *)sortMenu {
+    NSMenu *menu = [[NSMenu alloc] init];
+    NSArray<NSString *> *titles = @[@"手动顺序", @"名称", @"日期", @"类型", @"大小"];
+    HubSortMode current = Store.shared.sortMode;
+    for (NSInteger i = HubSortManual; i <= HubSortSize; i++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:titles[i]
+                                                      action:@selector(sortModeSelected:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = i;
+        item.state = (i == current) ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:item];
+    }
+
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *clean = [[NSMenuItem alloc] initWithTitle:@"清理失效条目"
+                                                  action:@selector(cleanMissingItems:)
+                                           keyEquivalent:@""];
+    clean.target = self;
+    clean.enabled = [self hasMissingItems];
+    [menu addItem:clean];
+    return menu;
+}
+
+- (void)sortModeSelected:(NSMenuItem *)sender {
+    HubSortMode mode = (HubSortMode)sender.tag;
+    Store.shared.sortMode = mode;
+    [Store.shared save];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+}
+
+- (BOOL)hasMissingItems {
+    for (NSDictionary *item in [self currentDisplayItems]) {
+        if ([item[@"missing"] boolValue]) { return YES; }
+    }
+    return NO;
+}
+
+- (void)cleanMissingItems:(id)sender {
+    NSInteger removed = [Store.shared cleanMissingItems];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+    if (removed > 0) {
+        [self flashBadgeText:[NSString stringWithFormat:@"已清理 %ld 个失效条目", (long)removed]];
+    }
+}
+
 @end

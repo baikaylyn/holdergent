@@ -30,9 +30,18 @@ if [ ! -x "$SRC/Contents/MacOS/HolderGent" ]; then
 fi
 
 echo "==> 停止正在运行的实例"
+# 先退出自启，再按名终止；本环境按名信号偶发不生效，等待后按 PID 强杀兜底，
+# 必须确认进程全部退出再 mv 旧版，否则旧进程映像会跟着被挪走的临时旧包走。
+launchctl bootout "$DOMAIN" "$PLIST" >/dev/null 2>&1 || true
 pkill -x HolderGent >/dev/null 2>&1 || true
 rm -f /tmp/com.wilkins.holdergent.lock
-launchctl bootout "$DOMAIN" "$PLIST" >/dev/null 2>&1 || true
+sleep 0.6
+for pid in $(pgrep -x HolderGent); do kill -9 "$pid" 2>/dev/null || true; done
+for _ in 1 2 3 4 5; do pgrep -x HolderGent >/dev/null 2>&1 || break; sleep 0.3; done
+if pgrep -x HolderGent >/dev/null 2>&1; then
+  echo "⚠️  仍有 HolderGent 实例未退出，中止装机以免旧映像挂到临时旧包"
+  exit 1
+fi
 
 echo "==> 拷贝到 /Applications"
 # 先把旧版 mv 走再拷：直接覆盖会触发「删除文件」确认弹窗，mv 只是改名

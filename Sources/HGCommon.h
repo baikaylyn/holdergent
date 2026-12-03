@@ -26,6 +26,10 @@ CGFloat HubGlassTintAlpha(void);
 NSColor *HubCardColor(void);
 NSColor *HubCardColorHover(void);
 NSColor *HubCardStroke(void);
+NSColor *HubItemCardColor(void);
+NSColor *HubItemCardStroke(void);
+NSColor *HubItemHoverColor(void);
+NSColor *HubItemSelectedFill(void);
 NSColor *HubTextPrimary(void);
 NSColor *HubTextSecondary(void);
 NSColor *HubAccentTeal(void);
@@ -76,4 +80,14 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 /// 拖拽悬停在文件夹上（spring-load）
 - (void)springLoadPath:(NSString *)path;
 - (void)cancelSpringLoad;
+/// 当前分类是否支持条目内部拖拽排序（引用型分类、非浏览态）
+- (BOOL)canReorderCurrentWorkspace;
+/// 窗口坐标命中网格返回条目视图，未命中返回 nil
+- (id)itemViewAtWindowPoint:(NSPoint)windowPoint;
+/// 网格内拖拽：把源条目重排到目标条目之前
+- (void)reorderItemView:(id)sourceView toItemView:(id)targetView;
+/// 切换置顶（仅引用型条目）
+- (void)togglePinItem:(NSDictionary *)item;
+/// 把文件本体写入剪贴板（可在访达 ⌘V 粘贴）
+- (void)copyFileToPasteboard:(NSDictionary *)item;
 @end

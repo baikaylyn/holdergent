@@ -25,6 +25,7 @@
     [_panel setFrame:NSMakeRect(_leftTargetX - size.width, _leftBaseY, size.width, size.height) display:NO];
     _panel.alphaValue = 1.0;
     [_panel orderFrontRegardless];
+    [_panel makeKeyAndOrderFront:nil];
     [self layoutForCurrentSize];
     // 抽屉一露头就把角标淡出：它正好压在面板左下角
     if (self.onPresentationChange) { self.onPresentationChange(YES); }

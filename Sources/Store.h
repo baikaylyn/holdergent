@@ -2,6 +2,15 @@
 
 #import "HGCommon.h"
 
+/// 条目排序方式
+typedef NS_ENUM(NSInteger, HubSortMode) {
+    HubSortManual = 0,   // 手动顺序（拖拽排序后的数组顺序）
+    HubSortName   = 1,   // 名称
+    HubSortDate   = 2,   // 添加 / 修改时间，新→旧
+    HubSortType   = 3,   // 类型（文件夹优先，再按扩展名）
+    HubSortSize   = 4,   // 大小，大→小
+};
+
 @interface Store : NSObject
 @property (nonatomic, strong) NSMutableArray<NSMutableDictionary *> *workspaces;
 @property (nonatomic, assign) NSInteger currentIndex;
@@ -39,6 +48,15 @@
 - (void)removeItemWithID:(NSString *)identifier;
 - (void)removeItemWithID:(NSString *)identifier fromIndex:(NSInteger)index;
 - (void)clearCurrent;
+/// 当前分类排序方式（目录型分类同样适用排序展示）
+@property (assign) HubSortMode sortMode;
+/// 条目是否已置顶（仅引用型分类持久化）
+- (BOOL)isItemPinnedWithID:(NSString *)identifier;
+- (void)setItemPinned:(BOOL)pinned itemID:(NSString *)identifier;
+/// 引用型分类：把指定条目移动到目标条目之前（拖拽排序）
+- (void)moveItemWithID:(NSString *)sourceID beforeItemID:(NSString *)targetID;
+/// 清理当前分类里源文件已不存在的悬空条目，返回清理条数
+- (NSInteger)cleanMissingItems;
 - (void)save;
 - (void)revealStoreFile;
 /// 新建工作空间（追加到末尾并切过去），返回新下标

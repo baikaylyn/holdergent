@@ -69,7 +69,7 @@
 - (void)updateAppearanceAnimated:(BOOL)animated {
     NSColor *textColor = self.selectedTab
         ? HubTextPrimary()
-        : (_hovered ? [NSColor colorWithWhite:1.0 alpha:0.92] : HubTextSecondary());
+        : (_hovered ? HubTextPrimary() : HubTextSecondary());
     self.attributedTitle = [[NSAttributedString alloc] initWithString:(self.title ?: @"")
                                                            attributes:@{
         NSForegroundColorAttributeName: textColor,
@@ -77,15 +77,18 @@
     }];
 
     NSColor *background = self.selectedTab
-        ? HubCardColorHover()
-        : ([NSColor colorWithWhite:1.0 alpha:(_hovered ? 0.06 : 0.0)]);
+        ? [HubAccentTeal() colorWithAlphaComponent:0.12]
+        : ([NSColor colorWithWhite:1.0 alpha:(_hovered ? 0.08 : 0.04)]);
+    NSColor *borderColor = self.selectedTab
+        ? [HubAccentTeal() colorWithAlphaComponent:0.45]
+        : [NSColor clearColor];
 
     [CATransaction begin];
     [CATransaction setAnimationDuration:animated ? 0.2 : 0.0];
     [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut]];
     self.layer.backgroundColor = background.CGColor;
     self.layer.borderWidth = self.selectedTab ? 1.0 : 0.0;
-    self.layer.borderColor = (self.selectedTab ? HubCardStroke() : [NSColor clearColor]).CGColor;
+    self.layer.borderColor = borderColor.CGColor;
     [CATransaction commit];
 }
 

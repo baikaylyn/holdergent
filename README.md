@@ -8,7 +8,7 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.7.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.8.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -46,23 +46,25 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 **呼出**
 - 每块屏幕物理左下角各一枚 L 形角标，贴边 8pt 粗，可 ⌥ 拖动缩放（0.7–1.8 倍）
 - 呼出方式二选一：**点击角标**（默认）或 **鼠标滑入左下角触发角**（停留 0.18s 生效）
-- 命中后从角落缩放浮现，面板出现时角标自动淡出
+- 命中后从角落缩放浮现，面板出现时角标自动淡出；按住 `⌃` 可让面板保持常驻
 
 **分类与内容**
 - 分类可绑定现有文件夹，内容实时跟随磁盘变化（新建 / 删除 App 立刻刷新）
 - 「应用程序」为纯目录驱动，不再依赖快照；⌘R 手动刷新当前分类
-- 分类可增删，也可以直接拿一个文件夹当标签
+- 分类可增删，也可以直接拿一个文件夹当标签；页签支持滚轮 / 双指滑动切换
 - 面板内可直接浏览子目录，不必跳出到 Finder
 
-**交互**
-- 拖入：文件、文件夹、App 都可以拖进分类
-- 拖出：从面板拖到桌面或其他 App
-- 图标滑轨、四边拖拽调整面板尺寸
-- 深色卡片配色，多屏各自记忆位置
+**条目**
+- 拖入：文件、文件夹、App 都可以拖进分类；拖出：从面板拖到桌面或其他 App
+- 搜索框按名称实时过滤；方向键移动选中、回车打开、Esc 收起
+- 排序：手动拖拽换位，或按名称 / 日期 / 类型 / 大小排列；常用条目可置顶
+- 运行中的 App 显示指示点；失效条目置灰标记「已丢失」，可一键清理
+- 右键可「拷贝文件」（到访达 ⌘V 粘贴）或拷贝路径；图标下显示类型 / 大小副标题
+- 图标滑轨、四边拖拽调整面板尺寸，多屏各自记忆位置
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.7.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.8.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 
@@ -71,15 +73,15 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 ./install.sh      # 安装到 /Applications 并注册开机自启
 ```
 
-- 源码：`Sources/HolderGent.m`（单文件）
+- 源码：`Sources/`（按控制器 / 视图 / 存储 / 事件拆分的多个 Objective-C 文件）
 - 图标：`tools/make_icon.py`（PIL 几何绘制）→ `assets/HolderGent.icns`
-- 当前版本 **1.7.0（build 16）**，开机自启由 LaunchAgent 托管
+- 当前版本 **1.8.0（build 18）**，开机自启由 LaunchAgent 托管
 - 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录
 
 ```
-Sources/           HolderGent.m（全部逻辑）
+Sources/           控制器 / 视图 / 存储 / 事件等 Objective-C 实现
 assets/            图标 PNG / icns
 tools/             图标生成脚本
 build/             编译产物与 DMG（不入库）
@@ -90,7 +92,7 @@ install.sh         安装到 /Applications
 
 - 呼出用的「滑入角落」需要在系统设置里授予辅助功能权限；只用点击角标则不需要
 - 未做 Apple 公证，首次打开会被 Gatekeeper 拦截一次
-- 面板只负责入口，不搬移原始文件——移动或重命名源文件夹后，分类需要重新指向
+- 面板只负责入口，不搬移原始文件——移动或重命名源文件 / 文件夹后，对应条目会标记「已丢失」并置灰，可在排序菜单或分类右键里一键清理；目录型分类重新绑定即可恢复
 
 ## 许可
 

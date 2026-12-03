@@ -9,18 +9,20 @@
 #import "HubItemView.h"
 #import "HubGridView.h"
 #import "HubTabButton.h"
+#import "HubTabBar.h"
 
 @interface HubPanelController () {
     WheelPanel *_panel;
     DropEffectView *_background;
     NSScrollView *_scroll;
     HubGridView *_grid;
-    NSStackView *_tabStack;
+    HubTabBar *_tabStack;
     NSButton *_addButton;
+    NSButton *_sortButton;
     NSTextField *_emptyLabel;
     NSView *_divider;
     NSStackView *_header;
-    CALayer *_tintLayer;
+    CAGradientLayer *_tintLayer;
     CAShapeLayer *_borderLayer;
     BOOL _hasBeenPositioned;
     NSTimer *_leftTimer;
@@ -66,6 +68,16 @@
     NSTimer *_springTimer;
     NSString *_springPath;
     BOOL _dragging;
+
+    // 运行态指示点轮询（面板可见时低频刷新，不重建网格）
+    NSTimer *_runningTimer;
+
+    // 面板内搜索过滤
+    NSSearchField *_searchField;
+    NSString *_searchText;
+
+    // 键盘导航选中项下标（-1 表示无选中）
+    NSInteger _selectedIndex;
 }
 - (instancetype)init;
 - (NSWindow *)panelWindow;
@@ -125,6 +137,15 @@
 @end
 
 @interface HubPanelController (Content)
+- (void)tabBarDidScrollDelta:(NSInteger)delta;
+- (NSArray<NSDictionary *> *)filteredItemsFromItems:(NSArray<NSDictionary *> *)items;
+- (NSArray<NSDictionary *> *)sortedItemsFromItems:(NSArray<NSDictionary *> *)items;
+- (void)searchFieldChanged:(NSSearchField *)sender;
+- (void)resetSearch;
+- (void)controlTextDidBeginEditing:(NSNotification *)obj;
+- (void)controlTextDidEndEditing:(NSNotification *)obj;
+- (void)updateRunningIndicators;
+- (NSSet<NSString *> *)runningAppPaths;
 - (void)tabTapped:(HubTabButton *)sender;
 - (void)addTapped:(id)sender;
 - (NSString *)effectiveDirectory;
@@ -142,6 +163,17 @@
 - (NSImage *)starImage;
 @end
 
+@interface HubPanelController (Keyboard)
+/// 方向键移动选中；返回 YES 表示事件已被处理
+- (BOOL)handlePanelKeyDown:(NSEvent *)event;
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector;
+- (void)moveSelectionByRow:(NSInteger)rowDelta column:(NSInteger)colDelta;
+- (void)openSelectedItem;
+- (void)updateSelectionVisual;
+- (void)scrollSelectedToVisible;
+- (NSInteger)gridColumnCount;
+@end
+
 @interface HubPanelController (MenuActions)
 - (void)addMenuTapped:(NSButton *)sender;
 - (NSMenu *)addMenu;
@@ -155,6 +187,11 @@
 - (void)scheduleStoreSave;
 - (void)backTapped:(id)sender;
 - (void)bookmarkTapped:(id)sender;
+- (void)sortMenuTapped:(NSButton *)sender;
+- (NSMenu *)sortMenu;
+- (void)sortModeSelected:(NSMenuItem *)sender;
+- (BOOL)hasMissingItems;
+- (void)cleanMissingItems:(id)sender;
 @end
 
 @interface HubPanelController (DragDrop)

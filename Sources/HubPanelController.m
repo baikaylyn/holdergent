@@ -17,7 +17,8 @@
     _panel.hasShadow = YES;
     _panel.level = NSFloatingWindowLevel;
     _panel.floatingPanel = YES;
-    _panel.becomesKeyOnlyIfNeeded = NO;
+    // 需要收键盘（点搜索框 / 方向键导航）时才成为 key；Nonactivating 面板不激活所属 App、不抢前台归属
+    _panel.becomesKeyOnlyIfNeeded = YES;
     _panel.hidesOnDeactivate = NO;
     _panel.movableByWindowBackground = NO;
     _panel.acceptsMouseMovedEvents = YES;
@@ -25,21 +26,28 @@
     _panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
 
     _background = [[DropEffectView alloc] initWithFrame:NSMakeRect(0, 0, kPanelWidth, kPanelHeight)];
-    // 浅色毛玻璃：材质用 popover（NSPopover 就是这套），外观锁 VibrantLight，
-    // 否则跟着系统深色模式走，暖灰会被拉回冷黑。
+    // 实色黑底：不用毛玻璃透出壁纸。材质仅作占位（背景由最底实色层 + 不透明 tintLayer 彻底盖住），
+    // 外观锁 VibrantDark 不跟系统模式走。
     _background.material = NSVisualEffectMaterialHUDWindow;
     _background.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     _background.state = NSVisualEffectStateActive;
     _background.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
     _background.maskImage = HubRoundedMask(kPanelRadius);
     _background.wantsLayer = YES;
+    // 最底实色层：不透明近黑，盖住毛玻璃可能透出的壁纸
+    _background.layer.backgroundColor = HubPageColor().CGColor;
 
-    _tintLayer = [CALayer layer];
-    // 暖灰半透底：让壁纸的色块隐约透上来，但不至于把白色文字吃掉
-    _tintLayer.backgroundColor = [HubPageColor() colorWithAlphaComponent:HubGlassTintAlpha()].CGColor;
+    // 不透明实色底色层：纯色铺满，不再透出背后壁纸（非毛玻璃）
+    _tintLayer = [CAGradientLayer layer];
+    _tintLayer.startPoint = CGPointMake(0.5, 1.0);
+    _tintLayer.endPoint = CGPointMake(0.5, 0.0);
+    CGFloat tintAlpha = HubGlassTintAlpha();
+    NSColor *tintBase = [HubPageColor() colorWithAlphaComponent:tintAlpha];
+    _tintLayer.colors = @[(id)tintBase.CGColor, (id)tintBase.CGColor];
+    _tintLayer.locations = @[@0.0, @1.0];
     [_background.layer addSublayer:_tintLayer];
 
-    // 液态玻璃：顶部高光 / 底部压暗 / 扫光 / 渐隐描边
+    // 玻璃装饰层：层与布局保留，静态外观置为透明（原生克制风不再叠高光/压暗/扫光）
     _glassLayer = [CALayer layer];
     _glassLayer.cornerRadius = kPanelRadius;
     if ([_glassLayer respondsToSelector:@selector(setCornerCurve:)]) {
@@ -49,9 +57,8 @@
     [_background.layer addSublayer:_glassLayer];
 
     _topSheen = [CAGradientLayer layer];
-    // 浅色玻璃的顶部反光要更实，否则整块像塑料片
-    _topSheen.colors = @[(id)[NSColor colorWithWhite:1.0 alpha:0.105].CGColor,
-                         (id)[NSColor colorWithWhite:1.0 alpha:0.035].CGColor,
+    _topSheen.colors = @[(id)[NSColor colorWithWhite:1.0 alpha:0.0].CGColor,
+                         (id)[NSColor colorWithWhite:1.0 alpha:0.0].CGColor,
                          (id)[NSColor colorWithWhite:1.0 alpha:0.0].CGColor];
     _topSheen.locations = @[@0.0, @0.28, @0.60];
     _topSheen.startPoint = CGPointMake(0.5, 1.0);
@@ -60,7 +67,7 @@
 
     _bottomShade = [CAGradientLayer layer];
     _bottomShade.colors = @[(id)[NSColor colorWithWhite:0.0 alpha:0.0].CGColor,
-                            (id)[NSColor colorWithWhite:0.0 alpha:0.24].CGColor];
+                            (id)[NSColor colorWithWhite:0.0 alpha:0.0].CGColor];
     _bottomShade.locations = @[@0.55, @1.0];
     _bottomShade.startPoint = CGPointMake(0.5, 1.0);
     _bottomShade.endPoint = CGPointMake(0.5, 0.0);
@@ -68,7 +75,7 @@
 
     _sweepLayer = [CAGradientLayer layer];
     _sweepLayer.colors = @[(id)[NSColor colorWithWhite:1.0 alpha:0.0].CGColor,
-                           (id)[NSColor colorWithWhite:1.0 alpha:0.09].CGColor,
+                           (id)[NSColor colorWithWhite:1.0 alpha:0.05].CGColor,
                            (id)[NSColor colorWithWhite:1.0 alpha:0.0].CGColor];
     _sweepLayer.locations = @[@0.0, @0.5, @1.0];
     _sweepLayer.startPoint = CGPointMake(0.0, 1.0);
@@ -116,7 +123,8 @@
     };
     _panel.contentView = _background;
 
-    _tabStack = [[NSStackView alloc] initWithFrame:NSZeroRect];
+    _tabStack = [[HubTabBar alloc] initWithFrame:NSZeroRect];
+    _tabStack.tabDelegate = (id<HubTabBarDelegate>)self;
     _tabStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     _tabStack.spacing = 2.0;
     _tabStack.alignment = NSLayoutAttributeCenterY;
@@ -146,6 +154,28 @@
         _addButton.contentTintColor = HubTextPrimary();
     }
 
+    // 排序方式菜单按钮：手动 / 名称 / 日期 / 类型 / 大小
+    NSImage *sortGlyph = [NSImage imageWithSystemSymbolName:@"arrow.up.arrow.down" accessibilityDescription:@"排序方式"];
+    sortGlyph = [sortGlyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12.0 weight:NSFontWeightSemibold]];
+    _sortButton = [NSButton buttonWithImage:sortGlyph target:self action:@selector(sortMenuTapped:)];
+    _sortButton.bordered = NO;
+    _sortButton.imagePosition = NSImageOnly;
+    _sortButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [_sortButton.widthAnchor constraintEqualToConstant:26.0].active = YES;
+    [_sortButton.heightAnchor constraintEqualToConstant:26.0].active = YES;
+    _sortButton.toolTip = @"排序方式";
+    _sortButton.wantsLayer = YES;
+    _sortButton.layer.cornerRadius = 13.0;
+    if ([_sortButton.layer respondsToSelector:@selector(setCornerCurve:)]) {
+        _sortButton.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _sortButton.layer.backgroundColor = HubCardColor().CGColor;
+    _sortButton.layer.borderWidth = 1.0;
+    _sortButton.layer.borderColor = HubCardStroke().CGColor;
+    if ([_sortButton respondsToSelector:@selector(setContentTintColor:)]) {
+        _sortButton.contentTintColor = HubTextSecondary();
+    }
+
     // 图标大小滑轨：左侧小方格提示「这是缩放」，右侧无数字，避免和窗口宽度抢空间
     NSImage *gridGlyph = [NSImage imageWithSystemSymbolName:@"square.grid.3x3.fill" accessibilityDescription:@"图标大小"];
     gridGlyph = [gridGlyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:11.0 weight:NSFontWeightMedium]];
@@ -170,7 +200,7 @@
     NSView *spacer = [[NSView alloc] initWithFrame:NSZeroRect];
     [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    _header = [NSStackView stackViewWithViews:@[_tabStack, _addButton, spacer, _sizeGlyph, _sizeSlider]];
+    _header = [NSStackView stackViewWithViews:@[_tabStack, _addButton, spacer, _sortButton, _sizeGlyph, _sizeSlider]];
     _header.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     _header.spacing = 10.0;
     _header.alignment = NSLayoutAttributeCenterY;
@@ -180,6 +210,26 @@
     _header.translatesAutoresizingMaskIntoConstraints = YES;
     _header.autoresizingMask = NSViewNotSizable;
     [_background addSubview:_header];
+
+    // 面板内搜索：按名称实时过滤当前分类内容
+    _searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
+    _searchField.placeholderString = @"搜索项目";
+    _searchField.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightRegular];
+    _searchField.textColor = HubTextPrimary();
+    _searchField.bezelStyle = NSTextFieldRoundedBezel;
+    _searchField.focusRingType = NSFocusRingTypeNone;
+    _searchField.target = self;
+    _searchField.action = @selector(searchFieldChanged:);
+    _searchField.delegate = (id<NSSearchFieldDelegate>)self;
+    _searchField.wantsLayer = YES;
+    _searchField.layer.cornerRadius = 10.0;
+    if ([_searchField.layer respondsToSelector:@selector(setCornerCurve:)]) {
+        _searchField.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _searchField.layer.borderWidth = 1.0;
+    _searchField.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
+    _searchField.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.05];
+    [_background addSubview:_searchField];
 
     // 浏览态路径条：返回 / 路径 / 收藏，只在进入文件夹后出现
     _backButton = [NSButton buttonWithImage:[self chevronImage] target:self action:@selector(backTapped:)];
@@ -215,7 +265,7 @@
 
     _divider = [[NSView alloc] initWithFrame:NSZeroRect];
     _divider.wantsLayer = YES;
-    _divider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.07].CGColor;
+    _divider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
     [_background addSubview:_divider];
 
     _scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
@@ -249,8 +299,8 @@
     if ([_dropBadge.layer respondsToSelector:@selector(setCornerCurve:)]) {
         _dropBadge.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    // 浅色玻璃上白色文字需要一块压暗的底，否则提示条会「白字压白雾」看不见
-    _dropBadge.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.14].CGColor;
+    // 浅底上提示条垫一块浅控件底，标签用深灰字，青边描出拖放目标
+    _dropBadge.layer.backgroundColor = HubCardColor().CGColor;
     _dropBadge.layer.borderWidth = 1.0;
     _dropBadge.layer.borderColor = HubAccentTeal().CGColor;
     _dropBadge.hidden = YES;
@@ -301,8 +351,30 @@
 - (void)reloadContentSync {
     [self rebuildTabs];
     [self updatePathBar];
-    _grid.items = [self currentDisplayItems];
+    _grid.items = [self sortedItemsFromItems:[self filteredItemsFromItems:[self currentDisplayItems]]];
     [self refreshDirectoryWatcher];
+    // 内容变化后钳制选中下标，避免旧选中越界，并按新网格重绘描边
+    if (_selectedIndex >= (NSInteger)_grid.items.count) { _selectedIndex = -1; }
+    [self updateSelectionVisual];
+    [self updateRunningIndicators];
+    [self ensureRunningPolling];
+}
+
+/// 面板可见期间低频刷新运行指示点；不可见即停
+- (void)ensureRunningPolling {
+    if (_runningTimer) { return; }
+    __weak typeof(self) weakSelf = self;
+    _runningTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer *timer) {
+        HubPanelController *strongSelf = weakSelf;
+        if (!strongSelf) { [timer invalidate]; return; }
+        if (!strongSelf->_panel.isVisible) { [strongSelf stopRunningPolling]; return; }
+        [strongSelf updateRunningIndicators];
+    }];
+}
+
+- (void)stopRunningPolling {
+    [_runningTimer invalidate];
+    _runningTimer = nil;
 }
 
 /// 切换工作空间 / 内容变化：先淡出，再把窗口尺寸和位置平滑过渡到新内容，最后阶梯淡入
@@ -422,7 +494,16 @@
         [menu addItem:reveal];
     }
 
-    [menu addItem:[NSMenuItem separatorItem]];
+    if (index == Store.shared.currentIndex && [self hasMissingItems]) {
+        NSMenuItem *clean = [[NSMenuItem alloc] initWithTitle:@"清理失效条目"
+                                                        action:@selector(cleanMissingItems:)
+                                                 keyEquivalent:@""];
+        clean.target = self;
+        [menu addItem:clean];
+        [menu addItem:[NSMenuItem separatorItem]];
+    } else {
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
 
     NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"删除这个分类" action:@selector(deleteWorkspaceFromMenu:) keyEquivalent:@""];
     remove.tag = index;
@@ -723,6 +804,7 @@
     _panel.alphaValue = 1.0;
     [_scroll setAlphaValue:1.0];
     [_panel orderFrontRegardless];
+    [_panel makeKeyAndOrderFront:nil];
     [self layoutForCurrentSize];
 
     if (self.onPresentationChange) { self.onPresentationChange(YES); }
@@ -771,5 +853,48 @@
     _springTimer = nil;
     _springPath = nil;
     [_grid clearHover];
+}
+
+#pragma mark 排序与拖拽重排
+
+- (BOOL)canReorderCurrentWorkspace {
+    // 仅「手动顺序 + 引用型分类 + 顶层」支持内部拖拽换位；其余拖拽仍走文件拖出
+    if (Store.shared.sortMode != HubSortManual) { return NO; }
+    if ([self isBrowsing]) { return NO; }
+    if ([self workspaceRootFolder].length > 0) { return NO; }
+    return YES;
+}
+
+- (id)itemViewAtWindowPoint:(NSPoint)windowPoint {
+    NSPoint p = [_grid convertPoint:windowPoint fromView:nil];
+    for (NSView *v in _grid.subviews) {
+        if ([v isKindOfClass:[HubItemView class]] && NSPointInRect(p, v.frame)) { return v; }
+    }
+    return nil;
+}
+
+- (void)reorderItemView:(id)sourceView toItemView:(id)targetView {
+    NSString *sourceID = [(HubItemView *)sourceView item][@"id"];
+    NSString *targetID = [(HubItemView *)targetView item][@"id"];
+    if (sourceID.length == 0 || targetID.length == 0 || [sourceID isEqual:targetID]) { return; }
+    [Store.shared moveItemWithID:sourceID beforeItemID:targetID];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+}
+
+- (void)togglePinItem:(NSDictionary *)item {
+    NSString *identifier = item[@"id"];
+    if (identifier.length == 0) { return; }
+    BOOL nowPinned = ![Store.shared isItemPinnedWithID:identifier];
+    [Store.shared setItemPinned:nowPinned itemID:identifier];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
+}
+
+- (void)copyFileToPasteboard:(NSDictionary *)item {
+    NSURL *url = [NSURL fileURLWithPath:item[@"path"]];
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    [pb writeObjects:@[url]];
 }
 @end

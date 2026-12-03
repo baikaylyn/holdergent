@@ -17,8 +17,8 @@
             self.layer.cornerCurve = kCACornerCurveContinuous;
         }
         self.layer.borderWidth = 1.0;
-        self.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        self.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.06].CGColor;
+        self.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.12].CGColor;
+        self.layer.backgroundColor = HubCardColor().CGColor;
         _text = @"点击这里，然后按下组合键";
     }
     return self;

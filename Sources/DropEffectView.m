@@ -66,7 +66,7 @@
     }
 
     NSRect b = NSInsetRect(self.bounds, 7.0, 7.0);
-    CGFloat corner = 24.0;
+    CGFloat corner = kPanelRadius - 2.0;
     CGMutablePathRef path = CGPathCreateMutable();
     if (_hoverMask & 1) {
         CGPathMoveToPoint(path, NULL, NSMinX(b), NSMinY(b) + corner);

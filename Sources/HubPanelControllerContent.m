@@ -10,7 +10,22 @@
     if (index < 0 || index == Store.shared.currentIndex) { return; }
     Store.shared.currentIndex = index;
     [Store.shared save];
+    [self resetSearch];
     if (self.onWorkspaceChange) { self.onWorkspaceChange(index); }
+    [self refresh];
+}
+
+/// 页签栏滚轮 / 滑动：切到上一个 / 下一个分类（边界钳制，不循环）
+- (void)tabBarDidScrollDelta:(NSInteger)delta {
+    NSArray<NSMutableDictionary *> *workspaces = Store.shared.workspaces;
+    if (workspaces.count <= 1) { return; }
+    NSInteger next = Store.shared.currentIndex + delta;
+    next = MIN(MAX(0, next), (NSInteger)workspaces.count - 1);
+    if (next == Store.shared.currentIndex) { return; }
+    Store.shared.currentIndex = next;
+    [Store.shared save];
+    [self resetSearch];
+    if (self.onWorkspaceChange) { self.onWorkspaceChange(next); }
     [self refresh];
 }
 
@@ -88,7 +103,7 @@
 
     HubLog(@"watched directory changed: %lu -> %lu items",
            (unsigned long)before.count, (unsigned long)after.count);
-    _grid.items = items;
+    _grid.items = [self sortedItemsFromItems:[self filteredItemsFromItems:items]];
     [self layoutForCurrentSize];
     if (!_manualGeometry) { [self updatePanelSize]; }
     _emptyLabel.hidden = (items.count > 0);
@@ -103,19 +118,155 @@
     }
 
     NSMutableArray *result = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
     for (NSDictionary *item in Store.shared.currentItems) {
         NSString *path = item[@"path"];
         if (![path isKindOfClass:[NSString class]] || path.length == 0) { continue; }
-        BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:path];
-        [result addObject:@{
-            @"id": item[@"id"] ?: path,
-            @"path": path,
-            @"mode": @"workspace",
-            @"isDir": @(HubPathIsBrowsableDirectory(path)),
-            @"missing": @(!exists)
-        }];
+        BOOL exists = [fm fileExistsAtPath:path];
+        NSDictionary *attrs = exists ? [fm attributesOfItemAtPath:path error:NULL] : nil;
+        NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+        entry[@"id"] = item[@"id"] ?: path;
+        entry[@"path"] = path;
+        entry[@"mode"] = @"workspace";
+        entry[@"isDir"] = @(HubPathIsBrowsableDirectory(path));
+        entry[@"missing"] = @(!exists);
+        entry[@"pinned"] = item[@"pinned"] ?: @NO;
+        if (item[@"addedAt"]) { entry[@"addedAt"] = item[@"addedAt"]; }
+        if (attrs[NSFileSize]) { entry[@"size"] = attrs[NSFileSize]; }
+        if (attrs[NSFileModificationDate]) {
+            entry[@"modifiedAt"] = @([attrs[NSFileModificationDate] timeIntervalSince1970]);
+        }
+        [result addObject:entry];
     }
     return result;
+}
+
+/// 条目显示名：去路径、.app 去掉扩展名（与 HubItemView.displayName 口径一致）
+static NSString *HubItemDisplayName(NSDictionary *item) {
+    NSString *path = item[@"path"];
+    if (![path isKindOfClass:[NSString class]]) { return @""; }
+    NSString *last = [path lastPathComponent];
+    if (last.length == 0) { return path; }
+    if ([last.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        last = last.stringByDeletingPathExtension;
+    }
+    return last;
+}
+
+/// 排序用时间：引用型优先入库时间，缺省用文件修改时间
+static double HubItemSortTime(NSDictionary *item) {
+    NSNumber *added = item[@"addedAt"];
+    if (added) { return added.doubleValue; }
+    NSNumber *mod = item[@"modifiedAt"];
+    if (mod) { return mod.doubleValue; }
+    return 0;
+}
+
+static NSString *HubItemExt(NSDictionary *item) {
+    NSString *last = [item[@"path"] lastPathComponent];
+    NSString *ext = last.pathExtension.lowercaseString;
+    return ext ?: @"";
+}
+
+/// 按搜索词（名称小写包含）过滤；搜索词为空时原样返回
+- (NSArray<NSDictionary *> *)filteredItemsFromItems:(NSArray<NSDictionary *> *)items {
+    if (_searchText.length == 0) { return items; }
+    NSString *key = _searchText.lowercaseString;
+    NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
+    for (NSDictionary *item in items) {
+        NSString *name = HubItemDisplayName(item);
+        if ([name.lowercaseString containsString:key]) { [result addObject:item]; }
+    }
+    return result;
+}
+
+/// 置顶在前、失效沉底，组内按当前排序方式排列；手动排序保持数组原序
+- (NSArray<NSDictionary *> *)sortedItemsFromItems:(NSArray<NSDictionary *> *)items {
+    if (items.count <= 1) { return items; }
+    NSMutableArray *pinned = [NSMutableArray array];
+    NSMutableArray *normal = [NSMutableArray array];
+    NSMutableArray *missing = [NSMutableArray array];
+    for (NSDictionary *item in items) {
+        if ([item[@"missing"] boolValue]) { [missing addObject:item]; }
+        else if ([item[@"pinned"] boolValue]) { [pinned addObject:item]; }
+        else { [normal addObject:item]; }
+    }
+    HubSortMode mode = Store.shared.sortMode;
+    if (mode != HubSortManual) {
+        NSComparator cmp = ^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            return [self compareItem:a with:b mode:mode];
+        };
+        [pinned sortUsingComparator:cmp];
+        [normal sortUsingComparator:cmp];
+    }
+    [missing sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [HubItemDisplayName(a) localizedStandardCompare:HubItemDisplayName(b)];
+    }];
+    NSMutableArray *result = [NSMutableArray array];
+    [result addObjectsFromArray:pinned];
+    [result addObjectsFromArray:normal];
+    [result addObjectsFromArray:missing];
+    return result;
+}
+
+- (NSComparisonResult)compareItem:(NSDictionary *)a with:(NSDictionary *)b mode:(HubSortMode)mode {
+    switch (mode) {
+        case HubSortName:
+            return [HubItemDisplayName(a) localizedStandardCompare:HubItemDisplayName(b)];
+        case HubSortDate: {
+            double ta = HubItemSortTime(a), tb = HubItemSortTime(b);
+            if (ta < tb) { return NSOrderedDescending; }
+            if (ta > tb) { return NSOrderedAscending; }
+            break;
+        }
+        case HubSortType: {
+            BOOL da = [a[@"isDir"] boolValue], db = [b[@"isDir"] boolValue];
+            if (da != db) { return da ? NSOrderedAscending : NSOrderedDescending; }
+            NSComparisonResult r = [HubItemExt(a) localizedStandardCompare:HubItemExt(b)];
+            if (r != NSOrderedSame) { return r; }
+            return [HubItemDisplayName(a) localizedStandardCompare:HubItemDisplayName(b)];
+        }
+        case HubSortSize: {
+            long long sa = [a[@"size"] longLongValue], sb = [b[@"size"] longLongValue];
+            if (sa < sb) { return NSOrderedDescending; }
+            if (sa > sb) { return NSOrderedAscending; }
+            break;
+        }
+        case HubSortManual:
+        default:
+            break;
+    }
+    return [HubItemDisplayName(a) localizedStandardCompare:HubItemDisplayName(b)];
+}
+
+/// 搜索框输入：实时过滤当前分类，重置键盘选中项
+- (void)searchFieldChanged:(NSSearchField *)sender {
+    _searchText = sender.stringValue.copy;
+    if (_searchText.length == 0) { _searchText = nil; }
+    _selectedIndex = -1;
+    if (!_panel.isVisible) { return; }
+    [self reloadContentSync];
+    if (!_manualGeometry) { [self updatePanelSize]; }
+    [self layoutForCurrentSize];
+    _emptyLabel.hidden = (_grid.items.count > 0);
+}
+
+/// 清空搜索词与选中项（切换分类 / 退出浏览时调用）
+- (void)resetSearch {
+    _searchText = nil;
+    _searchField.stringValue = @"";
+    _selectedIndex = -1;
+}
+
+/// 搜索框聚焦：描边转强调色；失焦回到中性细边
+- (void)controlTextDidBeginEditing:(NSNotification *)obj {
+    if (obj.object != _searchField) { return; }
+    _searchField.layer.borderColor = [HubAccentTeal() colorWithAlphaComponent:0.55].CGColor;
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)obj {
+    if (obj.object != _searchField) { return; }
+    _searchField.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
 }
 
 - (NSArray<NSDictionary *> *)itemsInDirectory:(NSString *)directory {
@@ -136,14 +287,38 @@
 
     NSMutableArray *result = [NSMutableArray array];
     for (NSString *path in folders) {
-        [result addObject:@{ @"id": path, @"path": path, @"mode": @"browse", @"isDir": @YES, @"missing": @NO }];
+        NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+        entry[@"id"] = path;
+        entry[@"path"] = path;
+        entry[@"mode"] = @"browse";
+        entry[@"isDir"] = @YES;
+        entry[@"missing"] = @NO;
+        [self applyFileMeta:entry toPath:path];
+        [result addObject:entry];
     }
     for (NSString *path in files) {
-        [result addObject:@{ @"id": path, @"path": path, @"mode": @"browse", @"isDir": @NO, @"missing": @NO }];
+        NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+        entry[@"id"] = path;
+        entry[@"path"] = path;
+        entry[@"mode"] = @"browse";
+        entry[@"isDir"] = @NO;
+        entry[@"missing"] = @NO;
+        [self applyFileMeta:entry toPath:path];
+        [result addObject:entry];
     }
     // 极端目录（几万项）只展示前 3000 个，避免一次性建几千个视图卡住面板
     if (result.count > 3000) { [result removeObjectsInRange:NSMakeRange(3000, result.count - 3000)]; }
     return result;
+}
+
+/// 把文件大小、修改时间写进条目字典（读不到就留空，不影响展示）
+- (void)applyFileMeta:(NSMutableDictionary *)entry toPath:(NSString *)path {
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    if (!attrs) { return; }
+    if (attrs[NSFileSize]) { entry[@"size"] = attrs[NSFileSize]; }
+    if (attrs[NSFileModificationDate]) {
+        entry[@"modifiedAt"] = @([attrs[NSFileModificationDate] timeIntervalSince1970]);
+    }
 }
 
 - (void)updatePathBar {
@@ -194,6 +369,28 @@
     NSImage *image = [NSImage imageWithSystemSymbolName:@"plus.square.on.square" accessibilityDescription:@"加入工作空间"];
     image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:11.0 weight:NSFontWeightSemibold]];
     return image;
+}
+
+#pragma mark 运行态指示
+
+/// 正在运行的 .app 包路径集合（按 bundleURL 全路径匹配）
+- (NSSet<NSString *> *)runningAppPaths {
+    NSMutableSet<NSString *> *paths = [NSMutableSet set];
+    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+        NSString *path = app.bundleURL.path;
+        if (path.length > 0) { [paths addObject:path]; }
+    }
+    return paths;
+}
+
+/// 刷新每个格子的运行指示点，不重建网格
+- (void)updateRunningIndicators {
+    NSSet<NSString *> *running = [self runningAppPaths];
+    for (NSView *view in _grid.subviews) {
+        if (![view isKindOfClass:[HubItemView class]]) { continue; }
+        HubItemView *itemView = (HubItemView *)view;
+        [itemView setRunning:[running containsObject:itemView.item[@"path"]]];
+    }
 }
 
 #pragma mark HubPanelActions

@@ -94,6 +94,7 @@
     CGFloat itemHeight = HubItemHeight();
     CGFloat usable = width - kGridPadding * 2.0;
     NSInteger columns = MAX(1, (NSInteger)floor((usable + kGridSpacing + 3.0) / (itemWidth + kGridSpacing)));
+    self.columnsCount = columns;
 
     NSArray<NSView *> *views = self.subviews;
     for (NSInteger index = 0; index < (NSInteger)views.count; index++) {
