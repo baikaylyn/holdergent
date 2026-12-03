@@ -14,9 +14,11 @@
     CGFloat dividerHeight = 1.0;
     CGFloat contentGap = 8.0;
     CGFloat bottomMargin = 16.0;
+    CGFloat detailBarHeight = 28.0;
+    CGFloat detailGap = 8.0;
     BOOL browsing = [self isBrowsing];
     CGFloat pathChrome = browsing ? (kPathBarHeight + kPathBarGap) : 0.0;
-    CGFloat chrome = topMargin + headerHeight + headerGap + searchBarHeight + searchBarGap + pathChrome + dividerHeight + contentGap + bottomMargin;
+    CGFloat chrome = topMargin + headerHeight + headerGap + searchBarHeight + searchBarGap + pathChrome + dividerHeight + contentGap + bottomMargin + detailBarHeight + detailGap;
     BOOL list = Store.shared.listViewEnabled;
     CGFloat rowHeight = list ? 40.0 : HubItemHeight();
 
@@ -109,8 +111,16 @@
     CGFloat dividerY = cursorY;
     _divider.frame = NSMakeRect(sideMargin, dividerY, innerWidth, dividerHeight);
 
-    _scroll.frame = NSMakeRect(sideMargin, bottomMargin, innerWidth, MAX(10.0, dividerY - contentGap - bottomMargin));
+    CGFloat detailBarHeight = 28.0;
+    CGFloat detailGap = 8.0;
+    _scroll.frame = NSMakeRect(sideMargin,
+                               bottomMargin + detailBarHeight + detailGap,
+                               innerWidth,
+                               MAX(10.0, dividerY - contentGap - bottomMargin - detailBarHeight - detailGap));
     [_grid reflowWithWidth:_scroll.contentSize.width];
+
+    _detailBar.frame = NSMakeRect(sideMargin, bottomMargin, innerWidth, detailBarHeight);
+    _detailLabel.frame = NSMakeRect(10.0, 6.0, innerWidth - 20.0, 16.0);
     if (_scroll.contentView.bounds.origin.x != 0.0) {
         [_scroll.contentView setBoundsOrigin:NSMakePoint(0.0, _scroll.contentView.bounds.origin.y)];
     }

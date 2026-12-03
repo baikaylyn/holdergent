@@ -79,6 +79,10 @@
 
     // 键盘导航选中项下标（-1 表示无选中）
     NSInteger _selectedIndex;
+
+    // 底部选中条目元信息详情条
+    NSView *_detailBar;
+    NSTextField *_detailLabel;
 }
 - (instancetype)init;
 - (NSWindow *)panelWindow;
@@ -114,6 +118,7 @@
 - (void)stripLayerAnimations:(CALayer *)layer;
 - (void)hidePanel;
 - (void)openItem:(NSDictionary *)item;
+- (void)selectItemWithID:(NSString *)identifier;
 - (void)springLoadPath:(NSString *)path;
 - (void)cancelSpringLoad;
 @end
@@ -175,6 +180,7 @@
 - (NSInteger)gridColumnCount;
 - (void)focusSearchField;
 - (void)removeSelectedItem;
+- (void)refreshDetailBar;
 @end
 
 @interface HubPanelController (MenuActions)

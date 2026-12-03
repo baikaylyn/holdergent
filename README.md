@@ -8,7 +8,7 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.9.1-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.10.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -62,11 +62,12 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 - 运行中的 App 显示指示点；失效条目置灰标记「已丢失」，可一键清理；重复条目也可一键清理
 - 菜单栏可导出 / 导入 JSON 配置备份，换机器不丢分类与条目
 - 右键可「拷贝文件」（到访达 ⌘V 粘贴）或拷贝路径；图标下显示类型 / 大小副标题
+- 底部详情栏随选中条目显示类型、大小、修改时间与路径
 - 图标滑轨、四边拖拽调整面板尺寸，多屏各自记忆位置
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.9.1.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.10.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 

@@ -163,6 +163,16 @@ NSString *HubDisplayPath(NSString *path) {
     return path;
 }
 
+NSString *HubFormatByteCount(long long bytes) {
+    if (bytes <= 0) { return @""; }
+    double kb = bytes / 1024.0;
+    if (kb < 1024.0) { return [NSString stringWithFormat:@"%lld KB", (long long)round(kb)]; }
+    double mb = kb / 1024.0;
+    if (mb < 1024.0) { return [NSString stringWithFormat:@"%.1f MB", mb]; }
+    double gb = mb / 1024.0;
+    return [NSString stringWithFormat:@"%.2f GB", gb];
+}
+
 BOOL HubKeyIsFunctionKey(UInt32 keyCode) {
     switch (keyCode) {
         case kVK_F1: case kVK_F2: case kVK_F3: case kVK_F4: case kVK_F5: case kVK_F6:

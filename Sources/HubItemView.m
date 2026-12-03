@@ -99,16 +99,6 @@
 - (BOOL)isMissing { return [self.item[@"missing"] boolValue]; }
 - (BOOL)isPinned { return [self.item[@"pinned"] boolValue]; }
 
-static NSString *HubFormatByteCount(long long bytes) {
-    if (bytes <= 0) { return @""; }
-    double kb = bytes / 1024.0;
-    if (kb < 1024.0) { return [NSString stringWithFormat:@"%lld KB", (long long)round(kb)]; }
-    double mb = kb / 1024.0;
-    if (mb < 1024.0) { return [NSString stringWithFormat:@"%.1f MB", mb]; }
-    double gb = mb / 1024.0;
-    return [NSString stringWithFormat:@"%.2f GB", gb];
-}
-
 - (NSString *)subtitleText {
     if ([self isMissing]) { return @"已丢失"; }
     if ([self isBrowsable]) { return @"文件夹"; }
@@ -290,6 +280,7 @@ static NSString *HubFormatByteCount(long long bytes) {
         [self.controller openItem:self.item];
         return;
     }
+    [self.controller selectItemWithID:self.item[@"id"]];
     _dragOrigin = [self convertPoint:event.locationInWindow fromView:nil];
     [CATransaction begin];
     [CATransaction setAnimationDuration:0.08];

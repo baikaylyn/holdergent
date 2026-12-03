@@ -54,6 +54,8 @@ BOOL HubPathIsBrowsableDirectory(NSString *path);
 NSString *HubAvailableDestination(NSString *directory, NSString *filename);
 /// 路径条显示：~/ 缩写
 NSString *HubDisplayPath(NSString *path);
+/// 字节数格式化为 KB/MB/GB（bytes ≤ 0 返回空串）
+NSString *HubFormatByteCount(long long bytes);
 
 // 快捷键显示
 BOOL HubKeyIsFunctionKey(UInt32 keyCode);
@@ -92,4 +94,6 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 - (void)copyFileToPasteboard:(NSDictionary *)item;
 /// 隐藏条目（仅引用型条目，可在管理菜单恢复）
 - (void)hideItem:(NSDictionary *)item;
+/// 鼠标单击选中某条目（按条目 ID 定位下标，供详情条与选中描边同步）
+- (void)selectItemWithID:(NSString *)identifier;
 @end

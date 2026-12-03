@@ -315,6 +315,25 @@
     _emptyLabel.hidden = YES;
     [_background addSubview:_emptyLabel];
 
+    // 底部选中条目元信息详情条（常驻占位，选中后填类型/大小/修改时间/路径）
+    _detailBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    _detailBar.wantsLayer = YES;
+    _detailBar.layer.cornerRadius = 10.0;
+    if ([_detailBar.layer respondsToSelector:@selector(setCornerCurve:)]) {
+        _detailBar.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _detailBar.layer.backgroundColor = HubItemCardColor().CGColor;
+    _detailBar.layer.borderWidth = 1.0;
+    _detailBar.layer.borderColor = HubCardStroke().CGColor;
+    _detailLabel = [NSTextField labelWithString:@""];
+    _detailLabel.font = [NSFont systemFontOfSize:10.0 weight:NSFontWeightRegular];
+    _detailLabel.textColor = HubTextSecondary();
+    _detailLabel.alignment = NSTextAlignmentLeft;
+    _detailLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    _detailLabel.cell.wraps = NO;
+    [_detailBar addSubview:_detailLabel];
+    [_background addSubview:_detailBar];
+
     // 拖入提示条：告诉用户这一下会「加引用 / 复制 / 移动」到哪里
     _dropBadge = [[NSView alloc] initWithFrame:NSZeroRect];
     _dropBadge.wantsLayer = YES;
@@ -930,5 +949,18 @@
     [Store.shared setItemHidden:YES itemID:identifier];
     [self reloadContentSync];
     [self layoutForCurrentSize];
+}
+
+- (void)selectItemWithID:(NSString *)identifier {
+    if (identifier.length == 0) { return; }
+    NSInteger index = -1;
+    for (NSInteger i = 0; i < (NSInteger)_grid.items.count; i++) {
+        if ([_grid.items[i][@"id"] isEqual:identifier]) { index = i; break; }
+    }
+    if (index < 0) { return; }
+    if (_selectedIndex != index) {
+        _selectedIndex = index;
+        [self updateSelectionVisual];
+    }
 }
 @end

@@ -16,6 +16,43 @@
         if (![views[i] isKindOfClass:[HubItemView class]]) { continue; }
         [(HubItemView *)views[i] setSelected:(i == _selectedIndex)];
     }
+    [self refreshDetailBar];
+}
+
+- (NSString *)detailTypeForItem:(NSDictionary *)item {
+    if ([item[@"isDir"] boolValue]) { return @"文件夹"; }
+    NSString *last = [item[@"path"] lastPathComponent];
+    if ([last.pathExtension.lowercaseString isEqualToString:@"app"]) { return @"App"; }
+    NSString *ext = last.pathExtension;
+    return ext.length > 0 ? ext.uppercaseString : @"文件";
+}
+
+- (void)refreshDetailBar {    NSDictionary *item = nil;
+    NSInteger count = (NSInteger)_grid.items.count;
+    if (_selectedIndex >= 0 && _selectedIndex < count) { item = _grid.items[_selectedIndex]; }
+
+    if (!item) {
+        _detailLabel.stringValue = [self isBrowsing] ? @"" : @"选中条目查看类型、大小与位置";
+        return;
+    }
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    NSString *type = [self detailTypeForItem:item];
+    if (type.length) { [parts addObject:type]; }
+    NSString *size = HubFormatByteCount([item[@"size"] longLongValue]);
+    if (size.length) { [parts addObject:size]; }
+    NSNumber *mod = item[@"modifiedAt"];
+    if (mod.doubleValue > 0) {
+        NSDateFormatter *f = [[NSDateFormatter alloc] init];
+        f.dateFormat = @"yyyy-MM-dd HH:mm";
+        [parts addObject:[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:mod.doubleValue]]];
+    }
+    NSString *meta = [parts componentsJoinedByString:@"  ·  "];
+    NSString *path = HubDisplayPath(item[@"path"]);
+    if (meta.length && path.length) {
+        _detailLabel.stringValue = [NSString stringWithFormat:@"%@  ·  %@", meta, path];
+    } else {
+        _detailLabel.stringValue = meta.length ? meta : path;
+    }
 }
 
 - (void)moveSelectionByRow:(NSInteger)rowDelta column:(NSInteger)colDelta {
