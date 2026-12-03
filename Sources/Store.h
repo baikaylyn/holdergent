@@ -53,11 +53,15 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
 @property (assign) HubSortMode sortMode;
 /// YES = 列表视图，NO = 网格视图
 @property (assign) BOOL listViewEnabled;
+/// 最近打开记录：key=条目路径，value=打开时间戳；目录型分类条目不落持久条目，统一在此按路径记录
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *recentOpens;
 /// 条目是否已置顶（仅引用型分类持久化）
 - (BOOL)isItemPinnedWithID:(NSString *)identifier;
 - (void)setItemPinned:(BOOL)pinned itemID:(NSString *)identifier;
-/// 记录条目本次被打开（最近使用排序用）
+/// 记录条目本次被打开（最近使用排序用）；目录型条目按路径记入 recentOpens
 - (void)markItemOpened:(NSString *)identifier;
+/// 按路径取最近打开时间戳；无记录返回 0
+- (double)recentOpenedTimeForPath:(NSString *)path;
 /// 条目是否被隐藏（仅引用型分类持久化）
 - (BOOL)isItemHiddenWithID:(NSString *)identifier;
 - (void)setItemHidden:(BOOL)hidden itemID:(NSString *)identifier;

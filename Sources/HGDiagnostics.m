@@ -78,6 +78,20 @@ int HGStoreSelfTest(void) {
         HG_CHECK([st hotKeyCodeForItemID:hkItemID] == 0, "清除后 keyCode 为 0");
         HG_CHECK([st allHotKeyBoundItems].count == 0, "清除后枚举为空");
 
+        // 最近使用记录：引用条目写 lastOpened 并按路径记 recentOpens；目录型（id=路径）同样落盘
+        NSString *recentPath = st.currentItems.firstObject[@"path"];
+        NSString *recentID = st.currentItems.firstObject[@"id"];
+        [st markItemOpened:recentID];
+        HG_CHECK([st.currentItems.firstObject[@"lastOpened"] doubleValue] > 0, "引用条目 lastOpened 写入");
+        HG_CHECK([st recentOpenedTimeForPath:recentPath] > 0, "引用条目按路径记入 recentOpens");
+        NSString *dirLikePath = [dir stringByAppendingPathComponent:@"App.app"];
+        [st markItemOpened:dirLikePath];
+        HG_CHECK([st recentOpenedTimeForPath:dirLikePath] > 0, "目录型条目按路径记录最近打开");
+        [st save];
+        Store *recentReload = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK([recentReload recentOpenedTimeForPath:recentPath] > 0, "重载保留引用条目最近打开");
+        HG_CHECK([recentReload recentOpenedTimeForPath:dirLikePath] > 0, "重载保留目录型最近打开");
+
         // 备份导出 / 导入到另一个临时 store
         NSString *backup = [dir stringByAppendingPathComponent:@"backup.json"];
         NSError *backupErr = nil;

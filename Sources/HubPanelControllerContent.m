@@ -164,10 +164,13 @@ static double HubItemSortTime(NSDictionary *item) {
     return 0;
 }
 
-/// 最近使用排序时间：优先打开时间，回退入库 / 修改时间
+/// 最近使用排序时间：优先条目打开时间，其次按路径记录的最近打开（目录型分类），回退入库 / 修改时间
 static double HubItemRecentTime(NSDictionary *item) {
     NSNumber *opened = item[@"lastOpened"];
     if (opened) { return opened.doubleValue; }
+    NSString *path = item[@"path"];
+    double recent = [Store.shared recentOpenedTimeForPath:path];
+    if (recent > 0) { return recent; }
     return HubItemSortTime(item);
 }
 

@@ -35,6 +35,7 @@
         _hotCornerEnabled = YES;
         _handleScale = 1.0;
         _iconScale = 1.0;
+        _recentOpens = [NSMutableDictionary dictionary];
         [self load];
     }
     return self;
@@ -119,6 +120,15 @@
     if (root[@"listViewEnabled"]) {
         _listViewEnabled = [root[@"listViewEnabled"] boolValue];
     }
+    if ([root[@"recentOpens"] isKindOfClass:[NSDictionary class]]) {
+        NSMutableDictionary *opens = [NSMutableDictionary dictionary];
+        for (NSString *key in root[@"recentOpens"]) {
+            if ([key isKindOfClass:[NSString class]]) {
+                opens[key] = [root[@"recentOpens"][key] isKindOfClass:[NSNumber class]] ? root[@"recentOpens"][key] : @(0);
+            }
+        }
+        _recentOpens = opens;
+    }
     [self migrateApplicationsWorkspace];
 }
 
@@ -172,7 +182,8 @@
         @"handleScale": @(self.handleScale),
         @"iconScale": @(self.iconScale),
         @"sortMode": @(self.sortMode),
-        @"listViewEnabled": @(self.listViewEnabled)
+        @"listViewEnabled": @(self.listViewEnabled),
+        @"recentOpens": self.recentOpens ?: @{}
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingPrettyPrinted error:NULL];
     [data writeToFile:[self storePath] atomically:YES];
@@ -434,15 +445,28 @@
 }
 
 - (void)markItemOpened:(NSString *)identifier {
+    if (identifier.length == 0) { return; }
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
     NSMutableArray *items = self.currentWorkspace[@"items"];
-    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
-    for (NSMutableDictionary *item in items) {
-        if ([item[@"id"] isEqual:identifier]) {
-            item[@"lastOpened"] = @([NSDate date].timeIntervalSince1970);
-            break;
+    NSString *resolvedPath = identifier;  // 目录型条目 id 即路径，兜底直接用
+    if ([items isKindOfClass:[NSMutableArray class]]) {
+        for (NSMutableDictionary *item in items) {
+            if ([item[@"id"] isEqual:identifier]) {
+                item[@"lastOpened"] = @(now);
+                NSString *path = item[@"path"];
+                if ([path isKindOfClass:[NSString class]] && path.length > 0) { resolvedPath = path; }
+                break;
+            }
         }
     }
+    self.recentOpens[resolvedPath] = @(now);
     [self save];
+}
+
+- (double)recentOpenedTimeForPath:(NSString *)path {
+    if (![path isKindOfClass:[NSString class]] || path.length == 0) { return 0; }
+    NSNumber *value = self.recentOpens[path];
+    return [value doubleValue];
 }
 
 - (BOOL)isItemHiddenWithID:(NSString *)identifier {

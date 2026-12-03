@@ -8,7 +8,7 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.11.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.11.1-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -68,7 +68,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.11.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.11.1.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 
@@ -79,7 +79,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 - 源码：`Sources/`（按控制器 / 视图 / 存储 / 事件拆分的多个 Objective-C 文件）
 - 图标：`tools/make_icon.py`（PIL 几何绘制）→ `assets/HolderGent.icns`
-- 当前版本 **1.8.0（build 18）**，开机自启由 LaunchAgent 托管
+- 当前版本 **1.11.1（build 23）**，开机自启由 LaunchAgent 托管
 - 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录
