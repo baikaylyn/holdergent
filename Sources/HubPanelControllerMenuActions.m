@@ -2,6 +2,17 @@
 
 #import "HubPanelControllerInternal.h"
 
+static NSString *HubMenuItemDisplayName(NSDictionary *item) {
+    NSString *path = item[@"path"];
+    if (![path isKindOfClass:[NSString class]]) { return @""; }
+    NSString *last = [path lastPathComponent];
+    if (last.length == 0) { return path; }
+    if ([last.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        last = last.stringByDeletingPathExtension;
+    }
+    return last;
+}
+
 @implementation HubPanelController (MenuActions)
 
 #pragma mark 新建分类菜单
@@ -172,9 +183,9 @@
 
 - (NSMenu *)sortMenu {
     NSMenu *menu = [[NSMenu alloc] init];
-    NSArray<NSString *> *titles = @[@"手动顺序", @"名称", @"日期", @"类型", @"大小"];
+    NSArray<NSString *> *titles = @[@"手动顺序", @"名称", @"日期", @"类型", @"大小", @"最近使用"];
     HubSortMode current = Store.shared.sortMode;
-    for (NSInteger i = HubSortManual; i <= HubSortSize; i++) {
+    for (NSInteger i = HubSortManual; i <= HubSortRecent; i++) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:titles[i]
                                                       action:@selector(sortModeSelected:)
                                                keyEquivalent:@""];
@@ -191,7 +202,39 @@
     clean.target = self;
     clean.enabled = [self hasMissingItems];
     [menu addItem:clean];
+
+    NSArray<NSDictionary *> *hidden = [Store.shared hiddenItemsInCurrent];
+    if (hidden.count > 0) {
+        [menu addItem:[NSMenuItem separatorItem]];
+        NSMenuItem *manage = [[NSMenuItem alloc] initWithTitle:@"管理隐藏条目" action:nil keyEquivalent:@""];
+        manage.submenu = [self hiddenItemsMenu];
+        [menu addItem:manage];
+    }
     return menu;
+}
+
+- (NSMenu *)hiddenItemsMenu {
+    NSMenu *menu = [[NSMenu alloc] init];
+    for (NSDictionary *item in [Store.shared hiddenItemsInCurrent]) {
+        NSString *identifier = item[@"id"];
+        if (![identifier isKindOfClass:[NSString class]] || identifier.length == 0) { continue; }
+        NSString *title = HubMenuItemDisplayName(item);
+        NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"恢复 %@", title]
+                                                  action:@selector(unhideSelected:)
+                                           keyEquivalent:@""];
+        mi.target = self;
+        mi.representedObject = identifier;
+        [menu addItem:mi];
+    }
+    return menu;
+}
+
+- (void)unhideSelected:(NSMenuItem *)sender {
+    NSString *identifier = [sender.representedObject isKindOfClass:[NSString class]] ? sender.representedObject : nil;
+    if (identifier.length == 0) { return; }
+    [Store.shared unhideItemWithID:identifier];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
 }
 
 - (void)sortModeSelected:(NSMenuItem *)sender {
@@ -216,6 +259,22 @@
     if (removed > 0) {
         [self flashBadgeText:[NSString stringWithFormat:@"已清理 %ld 个失效条目", (long)removed]];
     }
+}
+
+#pragma mark 视图切换
+
+- (void)refreshViewToggleIcon {
+    BOOL list = Store.shared.listViewEnabled;
+    NSString *name = list ? @"square.grid.2x2" : @"list.bullet";
+    NSImage *img = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    img = [img imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12.0 weight:NSFontWeightSemibold]];
+    _viewToggleButton.image = img;
+}
+
+- (void)viewToggleTapped:(NSButton *)sender {
+    Store.shared.listViewEnabled = !Store.shared.listViewEnabled;
+    [self refreshViewToggleIcon];
+    [self reloadContentSync];
 }
 
 @end

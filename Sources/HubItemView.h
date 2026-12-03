@@ -9,6 +9,8 @@
 @property (nonatomic, strong) NSTextField *label;
 /// 副标题：类型 / 大小 / 已丢失
 @property (nonatomic, strong) NSTextField *subLabel;
+/// 列表视图模式：图标在左、名称与副标题在右
+@property (nonatomic, assign) BOOL listMode;
 /// 运行中指示点（仅 .app 条目显示）
 @property (nonatomic, strong) NSView *runningDot;
 @property (nonatomic, assign, readonly, getter=isHovered) BOOL hovered;

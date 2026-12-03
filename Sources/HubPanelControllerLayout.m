@@ -17,21 +17,29 @@
     BOOL browsing = [self isBrowsing];
     CGFloat pathChrome = browsing ? (kPathBarHeight + kPathBarGap) : 0.0;
     CGFloat chrome = topMargin + headerHeight + headerGap + searchBarHeight + searchBarGap + pathChrome + dividerHeight + contentGap + bottomMargin;
+    BOOL list = Store.shared.listViewEnabled;
+    CGFloat rowHeight = list ? 40.0 : HubItemHeight();
 
     CGFloat width = Store.shared.preferredWidth;
     if (width <= 0) {
-        CGFloat maxWidth = HubMaxPanelWidth();
-        NSInteger count = MAX(1, (NSInteger)_grid.items.count);
-        CGFloat ideal = kGridPadding * 2.0 + count * (HubItemWidth() + kGridSpacing) - kGridSpacing + 6.0;
-        CGFloat maxContent = maxWidth - sideMargin * 2.0;
-        width = MAX(kMinPanelWidth, MIN(maxWidth, sideMargin * 2.0 + MIN(ideal, maxContent)));
+        if (list) {
+            // 列表每行一条，宽度按固定内容宽估算，不按条目横向累加
+            CGFloat maxWidth = HubMaxPanelWidth();
+            width = MAX(kMinPanelWidth, MIN(maxWidth, sideMargin * 2.0 + 320.0));
+        } else {
+            CGFloat maxWidth = HubMaxPanelWidth();
+            NSInteger count = MAX(1, (NSInteger)_grid.items.count);
+            CGFloat ideal = kGridPadding * 2.0 + count * (HubItemWidth() + kGridSpacing) - kGridSpacing + 6.0;
+            CGFloat maxContent = maxWidth - sideMargin * 2.0;
+            width = MAX(kMinPanelWidth, MIN(maxWidth, sideMargin * 2.0 + MIN(ideal, maxContent)));
+        }
     }
 
     CGFloat height = Store.shared.preferredHeight;
     if (height <= 0) {
         _scroll.frame = NSMakeRect(sideMargin, bottomMargin, MAX(10.0, width - sideMargin * 2.0), 140.0);
         [_grid reflowWithWidth:_scroll.contentSize.width];
-        CGFloat oneRow = kGridPadding * 2.0 + HubItemHeight();
+        CGFloat oneRow = kGridPadding * 2.0 + rowHeight;
         height = chrome + MAX(oneRow, _grid.frame.size.height);
     }
 

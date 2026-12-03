@@ -19,6 +19,7 @@
     HubTabBar *_tabStack;
     NSButton *_addButton;
     NSButton *_sortButton;
+    NSButton *_viewToggleButton;
     NSTextField *_emptyLabel;
     NSView *_divider;
     NSStackView *_header;
@@ -192,6 +193,10 @@
 - (void)sortModeSelected:(NSMenuItem *)sender;
 - (BOOL)hasMissingItems;
 - (void)cleanMissingItems:(id)sender;
+- (void)viewToggleTapped:(NSButton *)sender;
+- (void)refreshViewToggleIcon;
+- (NSMenu *)hiddenItemsMenu;
+- (void)unhideSelected:(NSMenuItem *)sender;
 @end
 
 @interface HubPanelController (DragDrop)

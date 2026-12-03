@@ -9,6 +9,7 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
     HubSortDate   = 2,   // 添加 / 修改时间，新→旧
     HubSortType   = 3,   // 类型（文件夹优先，再按扩展名）
     HubSortSize   = 4,   // 大小，大→小
+    HubSortRecent = 5,   // 最近使用（按打开时间，新→旧）
 };
 
 @interface Store : NSObject
@@ -50,9 +51,19 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
 - (void)clearCurrent;
 /// 当前分类排序方式（目录型分类同样适用排序展示）
 @property (assign) HubSortMode sortMode;
+/// YES = 列表视图，NO = 网格视图
+@property (assign) BOOL listViewEnabled;
 /// 条目是否已置顶（仅引用型分类持久化）
 - (BOOL)isItemPinnedWithID:(NSString *)identifier;
 - (void)setItemPinned:(BOOL)pinned itemID:(NSString *)identifier;
+/// 记录条目本次被打开（最近使用排序用）
+- (void)markItemOpened:(NSString *)identifier;
+/// 条目是否被隐藏（仅引用型分类持久化）
+- (BOOL)isItemHiddenWithID:(NSString *)identifier;
+- (void)setItemHidden:(BOOL)hidden itemID:(NSString *)identifier;
+/// 当前分类里被隐藏的条目（供恢复菜单列出）
+- (NSArray<NSDictionary *> *)hiddenItemsInCurrent;
+- (void)unhideItemWithID:(NSString *)identifier;
 /// 引用型分类：把指定条目移动到目标条目之前（拖拽排序）
 - (void)moveItemWithID:(NSString *)sourceID beforeItemID:(NSString *)targetID;
 /// 清理当前分类里源文件已不存在的悬空条目，返回清理条数

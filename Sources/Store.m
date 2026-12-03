@@ -114,7 +114,10 @@
     }
     if (root[@"sortMode"]) {
         NSInteger mode = [root[@"sortMode"] integerValue];
-        _sortMode = (mode >= HubSortManual && mode <= HubSortSize) ? mode : HubSortManual;
+        _sortMode = (mode >= HubSortManual && mode <= HubSortRecent) ? mode : HubSortManual;
+    }
+    if (root[@"listViewEnabled"]) {
+        _listViewEnabled = [root[@"listViewEnabled"] boolValue];
     }
     [self migrateApplicationsWorkspace];
 }
@@ -168,7 +171,8 @@
         @"hotCornerEnabled": @(self.hotCornerEnabled),
         @"handleScale": @(self.handleScale),
         @"iconScale": @(self.iconScale),
-        @"sortMode": @(self.sortMode)
+        @"sortMode": @(self.sortMode),
+        @"listViewEnabled": @(self.listViewEnabled)
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingPrettyPrinted error:NULL];
     [data writeToFile:[self storePath] atomically:YES];
@@ -304,6 +308,49 @@
     }
     if (removed > 0) { ws[@"items"] = kept; [self save]; }
     return removed;
+}
+
+- (void)markItemOpened:(NSString *)identifier {
+    NSMutableArray *items = self.currentWorkspace[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
+    for (NSMutableDictionary *item in items) {
+        if ([item[@"id"] isEqual:identifier]) {
+            item[@"lastOpened"] = @([NSDate date].timeIntervalSince1970);
+            break;
+        }
+    }
+    [self save];
+}
+
+- (BOOL)isItemHiddenWithID:(NSString *)identifier {
+    for (NSDictionary *item in self.currentItems) {
+        if ([item[@"id"] isEqual:identifier]) { return [item[@"hidden"] boolValue]; }
+    }
+    return NO;
+}
+
+- (void)setItemHidden:(BOOL)hidden itemID:(NSString *)identifier {
+    NSMutableArray *items = self.currentWorkspace[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
+    for (NSMutableDictionary *item in items) {
+        if ([item[@"id"] isEqual:identifier]) {
+            if (hidden) { item[@"hidden"] = @YES; } else { [item removeObjectForKey:@"hidden"]; }
+            break;
+        }
+    }
+    [self save];
+}
+
+- (NSArray<NSDictionary *> *)hiddenItemsInCurrent {
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSDictionary *item in self.currentItems) {
+        if ([item[@"hidden"] boolValue]) { [result addObject:item]; }
+    }
+    return result;
+}
+
+- (void)unhideItemWithID:(NSString *)identifier {
+    [self setItemHidden:NO itemID:identifier];
 }
 
 #pragma mark 工作空间增删改

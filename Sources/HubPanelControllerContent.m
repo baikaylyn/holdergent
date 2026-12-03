@@ -131,7 +131,9 @@
         entry[@"isDir"] = @(HubPathIsBrowsableDirectory(path));
         entry[@"missing"] = @(!exists);
         entry[@"pinned"] = item[@"pinned"] ?: @NO;
+        entry[@"hidden"] = item[@"hidden"] ?: @NO;
         if (item[@"addedAt"]) { entry[@"addedAt"] = item[@"addedAt"]; }
+        if (item[@"lastOpened"]) { entry[@"lastOpened"] = item[@"lastOpened"]; }
         if (attrs[NSFileSize]) { entry[@"size"] = attrs[NSFileSize]; }
         if (attrs[NSFileModificationDate]) {
             entry[@"modifiedAt"] = @([attrs[NSFileModificationDate] timeIntervalSince1970]);
@@ -162,18 +164,29 @@ static double HubItemSortTime(NSDictionary *item) {
     return 0;
 }
 
+/// 最近使用排序时间：优先打开时间，回退入库 / 修改时间
+static double HubItemRecentTime(NSDictionary *item) {
+    NSNumber *opened = item[@"lastOpened"];
+    if (opened) { return opened.doubleValue; }
+    return HubItemSortTime(item);
+}
+
 static NSString *HubItemExt(NSDictionary *item) {
     NSString *last = [item[@"path"] lastPathComponent];
     NSString *ext = last.pathExtension.lowercaseString;
     return ext ?: @"";
 }
 
-/// 按搜索词（名称小写包含）过滤；搜索词为空时原样返回
+/// 按搜索词（名称小写包含）过滤；同时剔除被隐藏的条目；搜索词为空时也剔除隐藏项
 - (NSArray<NSDictionary *> *)filteredItemsFromItems:(NSArray<NSDictionary *> *)items {
-    if (_searchText.length == 0) { return items; }
+    NSPredicate *visible = [NSPredicate predicateWithBlock:^BOOL(NSDictionary *item, NSDictionary *bindings) {
+        return ![item[@"hidden"] boolValue];
+    }];
+    NSArray *base = [items filteredArrayUsingPredicate:visible];
+    if (_searchText.length == 0) { return base; }
     NSString *key = _searchText.lowercaseString;
     NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
-    for (NSDictionary *item in items) {
+    for (NSDictionary *item in base) {
         NSString *name = HubItemDisplayName(item);
         if ([name.lowercaseString containsString:key]) { [result addObject:item]; }
     }
@@ -215,6 +228,12 @@ static NSString *HubItemExt(NSDictionary *item) {
             return [HubItemDisplayName(a) localizedStandardCompare:HubItemDisplayName(b)];
         case HubSortDate: {
             double ta = HubItemSortTime(a), tb = HubItemSortTime(b);
+            if (ta < tb) { return NSOrderedDescending; }
+            if (ta > tb) { return NSOrderedAscending; }
+            break;
+        }
+        case HubSortRecent: {
+            double ta = HubItemRecentTime(a), tb = HubItemRecentTime(b);
             if (ta < tb) { return NSOrderedDescending; }
             if (ta > tb) { return NSOrderedAscending; }
             break;

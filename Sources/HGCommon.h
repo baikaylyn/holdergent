@@ -90,4 +90,6 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 - (void)togglePinItem:(NSDictionary *)item;
 /// 把文件本体写入剪贴板（可在访达 ⌘V 粘贴）
 - (void)copyFileToPasteboard:(NSDictionary *)item;
+/// 隐藏条目（仅引用型条目，可在管理菜单恢复）
+- (void)hideItem:(NSDictionary *)item;
 @end

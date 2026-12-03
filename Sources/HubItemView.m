@@ -71,6 +71,12 @@
     return self;
 }
 
+- (void)setListMode:(BOOL)listMode {
+    _listMode = listMode;
+    self.layer.cornerRadius = listMode ? 10.0 : 14.0;
+    [self layoutContents];
+}
+
 /// 这个条目是不是一个 .app 包（只有 App 才标运行态）
 - (BOOL)isAppBundle {
     NSString *path = self.item[@"path"];
@@ -137,6 +143,24 @@ static NSString *HubFormatByteCount(long long bytes) {
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
     CGFloat scale = HubIconScale();
+
+    if (self.listMode) {
+        // 列表行：图标在左，名称 + 副标题在右，垂直居中
+        CGFloat side = 28.0;
+        CGFloat iconX = 10.0;
+        CGFloat iconY = round((h - side) / 2.0);
+        self.iconView.frame = NSMakeRect(iconX, iconY, side, side);
+        CGFloat textX = iconX + side + 10.0;
+        CGFloat textW = w - textX - 10.0;
+        self.label.alignment = NSTextAlignmentLeft;
+        self.subLabel.alignment = NSTextAlignmentLeft;
+        self.label.frame = NSMakeRect(textX, round(h / 2.0 + 1.0), textW, 16.0);
+        self.subLabel.frame = NSMakeRect(textX, round(h / 2.0 - 13.0), textW, 12.0);
+        CGFloat dot = 7.0;
+        self.runningDot.frame = NSMakeRect(iconX + side - dot + 2.0, iconY + side - dot + 2.0, dot, dot);
+        return;
+    }
+
     CGFloat side = MIN(HubIconSide(), MAX(20.0, w - 12.0));
     CGFloat topPad = round(12.0 * MAX(0.8, scale));
     self.iconView.frame = NSMakeRect(round((w - side) / 2.0), h - topPad - side, side, side);
@@ -145,6 +169,8 @@ static NSString *HubFormatByteCount(long long bytes) {
     CGFloat labelH = round(18.0 * scale);
     self.subLabel.frame = NSMakeRect(2.0, 4.0, w - 4.0, subH);
     self.label.frame = NSMakeRect(2.0, 4.0 + subH + 2.0, w - 4.0, labelH);
+    self.label.alignment = NSTextAlignmentCenter;
+    self.subLabel.alignment = NSTextAlignmentCenter;
 
     // 运行点贴图标右上角，略微探出图标边缘
     CGFloat dot = 7.0;
@@ -152,13 +178,22 @@ static NSString *HubFormatByteCount(long long bytes) {
 }
 
 - (void)applyIconScale {
-    CGFloat fontSize = MAX(9.5, MIN(14.0, 11.5 * HubIconScale()));
-    if (fabs(self.label.font.pointSize - fontSize) > 0.05) {
-        self.label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightRegular];
-    }
-    CGFloat subSize = MAX(8.0, MIN(10.0, 8.5 * HubIconScale()));
-    if (fabs(self.subLabel.font.pointSize - subSize) > 0.05) {
-        self.subLabel.font = [NSFont systemFontOfSize:subSize weight:NSFontWeightRegular];
+    if (self.listMode) {
+        if (fabs(self.label.font.pointSize - 12.0) > 0.05) {
+            self.label.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
+        }
+        if (fabs(self.subLabel.font.pointSize - 9.0) > 0.05) {
+            self.subLabel.font = [NSFont systemFontOfSize:9.0 weight:NSFontWeightRegular];
+        }
+    } else {
+        CGFloat fontSize = MAX(9.5, MIN(14.0, 11.5 * HubIconScale()));
+        if (fabs(self.label.font.pointSize - fontSize) > 0.05) {
+            self.label.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightRegular];
+        }
+        CGFloat subSize = MAX(8.0, MIN(10.0, 8.5 * HubIconScale()));
+        if (fabs(self.subLabel.font.pointSize - subSize) > 0.05) {
+            self.subLabel.font = [NSFont systemFontOfSize:subSize weight:NSFontWeightRegular];
+        }
     }
     [self layoutContents];
 }
@@ -337,6 +372,10 @@ static NSString *HubFormatByteCount(long long bytes) {
             NSMenuItem *pin = [[NSMenuItem alloc] initWithTitle:pinTitle action:@selector(togglePin:) keyEquivalent:@""];
             pin.target = self;
             [menu addItem:pin];
+
+            NSMenuItem *hide = [[NSMenuItem alloc] initWithTitle:@"隐藏条目" action:@selector(hideItem:) keyEquivalent:@""];
+            hide.target = self;
+            [menu addItem:hide];
         }
         NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"从工作空间移除" action:@selector(removeFromWorkspace:) keyEquivalent:@""];
         remove.target = self;
@@ -364,6 +403,10 @@ static NSString *HubFormatByteCount(long long bytes) {
 
 - (void)togglePin:(id)sender {
     [self.controller togglePinItem:self.item];
+}
+
+- (void)hideItem:(id)sender {
+    [self.controller hideItem:self.item];
 }
 
 - (void)copyFile:(id)sender {

@@ -15,6 +15,7 @@
     for (NSView *view in self.subviews) { [view removeFromSuperview]; }
     for (NSDictionary *item in _items) {
         HubItemView *view = [[HubItemView alloc] initWithItem:item controller:self.controller];
+        view.listMode = self.listMode;
         [self addSubview:view];
     }
     [self clearHover];
@@ -90,6 +91,27 @@
 
 - (void)reflowWithWidth:(CGFloat)width {
     if (width <= 0) { return; }
+
+    if (self.listMode) {
+        // 列表：每行一条，图标在左、名称与副标题在右
+        CGFloat rowH = 40.0;
+        CGFloat usable = width - kGridPadding * 2.0;
+        NSArray<NSView *> *views = self.subviews;
+        for (NSInteger i = 0; i < (NSInteger)views.count; i++) {
+            views[i].frame = NSMakeRect(kGridPadding,
+                                        kGridPadding + i * (rowH + kGridSpacing),
+                                        usable, rowH);
+            if ([views[i] isKindOfClass:[HubItemView class]]) {
+                [(HubItemView *)views[i] applyIconScale];
+            }
+        }
+        NSInteger rows = MAX(1, (NSInteger)ceil((double)views.count));
+        CGFloat height = kGridPadding * 2.0 + rows * rowH + (rows - 1) * kGridSpacing;
+        self.columnsCount = 1;
+        self.frame = NSMakeRect(0, 0, width, height);
+        return;
+    }
+
     CGFloat itemWidth = HubItemWidth();
     CGFloat itemHeight = HubItemHeight();
     CGFloat usable = width - kGridPadding * 2.0;

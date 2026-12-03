@@ -176,6 +176,28 @@
         _sortButton.contentTintColor = HubTextSecondary();
     }
 
+    // 网格 / 列表视图切换按钮
+    NSImage *toggleGlyph = [NSImage imageWithSystemSymbolName:@"list.bullet" accessibilityDescription:@"切换视图"];
+    toggleGlyph = [toggleGlyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12.0 weight:NSFontWeightSemibold]];
+    _viewToggleButton = [NSButton buttonWithImage:toggleGlyph target:self action:@selector(viewToggleTapped:)];
+    _viewToggleButton.bordered = NO;
+    _viewToggleButton.imagePosition = NSImageOnly;
+    _viewToggleButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [_viewToggleButton.widthAnchor constraintEqualToConstant:26.0].active = YES;
+    [_viewToggleButton.heightAnchor constraintEqualToConstant:26.0].active = YES;
+    _viewToggleButton.toolTip = @"切换网格 / 列表视图";
+    _viewToggleButton.wantsLayer = YES;
+    _viewToggleButton.layer.cornerRadius = 13.0;
+    if ([_viewToggleButton.layer respondsToSelector:@selector(setCornerCurve:)]) {
+        _viewToggleButton.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _viewToggleButton.layer.backgroundColor = HubCardColor().CGColor;
+    _viewToggleButton.layer.borderWidth = 1.0;
+    _viewToggleButton.layer.borderColor = HubCardStroke().CGColor;
+    if ([_viewToggleButton respondsToSelector:@selector(setContentTintColor:)]) {
+        _viewToggleButton.contentTintColor = HubTextSecondary();
+    }
+
     // 图标大小滑轨：左侧小方格提示「这是缩放」，右侧无数字，避免和窗口宽度抢空间
     NSImage *gridGlyph = [NSImage imageWithSystemSymbolName:@"square.grid.3x3.fill" accessibilityDescription:@"图标大小"];
     gridGlyph = [gridGlyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:11.0 weight:NSFontWeightMedium]];
@@ -200,7 +222,8 @@
     NSView *spacer = [[NSView alloc] initWithFrame:NSZeroRect];
     [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    _header = [NSStackView stackViewWithViews:@[_tabStack, _addButton, spacer, _sortButton, _sizeGlyph, _sizeSlider]];
+    [self refreshViewToggleIcon];
+    _header = [NSStackView stackViewWithViews:@[_tabStack, _addButton, spacer, _viewToggleButton, _sortButton, _sizeGlyph, _sizeSlider]];
     _header.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     _header.spacing = 10.0;
     _header.alignment = NSLayoutAttributeCenterY;
@@ -351,6 +374,7 @@
 - (void)reloadContentSync {
     [self rebuildTabs];
     [self updatePathBar];
+    _grid.listMode = Store.shared.listViewEnabled;
     _grid.items = [self sortedItemsFromItems:[self filteredItemsFromItems:[self currentDisplayItems]]];
     [self refreshDirectoryWatcher];
     // 内容变化后钳制选中下标，避免旧选中越界，并按新网格重绘描边
@@ -840,6 +864,8 @@
         return;
     }
     [[NSWorkspace sharedWorkspace] openURL:url];
+    NSString *identifier = item[@"id"];
+    if (identifier.length > 0) { [Store.shared markItemOpened:identifier]; }
     [self hide];
 }
 
@@ -896,5 +922,13 @@
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
     [pb writeObjects:@[url]];
+}
+
+- (void)hideItem:(NSDictionary *)item {
+    NSString *identifier = item[@"id"];
+    if (identifier.length == 0) { return; }
+    [Store.shared setItemHidden:YES itemID:identifier];
+    [self reloadContentSync];
+    [self layoutForCurrentSize];
 }
 @end
