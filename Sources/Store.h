@@ -66,6 +66,14 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
 - (void)unhideItemWithID:(NSString *)identifier;
 /// 引用型分类：把指定条目移动到目标条目之前（拖拽排序）
 - (void)moveItemWithID:(NSString *)sourceID beforeItemID:(NSString *)targetID;
+/// 条目绑定的全局热键（code/modifiers 为 0 表示未绑定；仅引用型分类持久化）
+- (UInt32)hotKeyCodeForItemID:(NSString *)identifier;
+- (UInt32)hotKeyModifiersForItemID:(NSString *)identifier;
+/// 绑定 / 更新条目热键；code 或 modifiers 为 0 时清除绑定
+- (void)setItemHotKeyCode:(UInt32)code modifiers:(UInt32)modifiers itemID:(NSString *)identifier;
+- (void)clearItemHotKey:(NSString *)identifier;
+/// 所有已绑热键条目（启动时重注册用）：@[@{@"id":.., @"code":.., @"modifiers":..}, ...]
+- (NSArray<NSDictionary *> *)allHotKeyBoundItems;
 /// 清理当前分类里源文件已不存在的悬空条目，返回清理条数
 - (NSInteger)cleanMissingItems;
 /// 当前分类里同路径重复条目的 ID（每组保留首个，其余为待清理）

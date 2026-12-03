@@ -96,4 +96,8 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 - (void)hideItem:(NSDictionary *)item;
 /// 鼠标单击选中某条目（按条目 ID 定位下标，供详情条与选中描边同步）
 - (void)selectItemWithID:(NSString *)identifier;
+/// 为条目绑定全局热键（弹出录制面板，上下文转给 AppDelegate）
+- (void)bindHotKeyForItem:(NSDictionary *)item;
+/// 清除条目已绑的全局热键
+- (void)clearHotKeyForItem:(NSDictionary *)item;
 @end

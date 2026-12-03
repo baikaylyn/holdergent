@@ -63,6 +63,21 @@ int HGStoreSelfTest(void) {
         NSInteger dupRemoved = [st removeDuplicateItemsInCurrent];
         HG_CHECK(dupRemoved == 1 && st.currentItems.count == 1, "清理重复后剩 1");
 
+        // 条目热键绑定 / 读取 / 持久化 / 清除
+        NSString *hkItemID = st.currentItems.firstObject[@"id"];
+        UInt32 hkCode = kVK_ANSI_1;
+        UInt32 hkMods = cmdKey | optionKey;
+        [st setItemHotKeyCode:hkCode modifiers:hkMods itemID:hkItemID];
+        HG_CHECK([st hotKeyCodeForItemID:hkItemID] == hkCode, "条目热键 keyCode 写入读取一致");
+        HG_CHECK([st hotKeyModifiersForItemID:hkItemID] == hkMods, "条目热键 modifiers 写入读取一致");
+        HG_CHECK([st allHotKeyBoundItems].count == 1, "枚举到 1 条已绑热键");
+        [st save];
+        Store *hkReload = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK([hkReload hotKeyCodeForItemID:hkItemID] == hkCode, "重新载入保留条目热键");
+        [st clearItemHotKey:hkItemID];
+        HG_CHECK([st hotKeyCodeForItemID:hkItemID] == 0, "清除后 keyCode 为 0");
+        HG_CHECK([st allHotKeyBoundItems].count == 0, "清除后枚举为空");
+
         // 备份导出 / 导入到另一个临时 store
         NSString *backup = [dir stringByAppendingPathComponent:@"backup.json"];
         NSError *backupErr = nil;

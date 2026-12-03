@@ -6,6 +6,12 @@
 @property (nonatomic, assign, readonly) BOOL isVisible;
 @property (nonatomic, copy) void (^onAddRequest)(void);
 @property (nonatomic, copy) void (^onWorkspaceChange)(NSInteger index);
+/// 条目绑定全局热键：AppDelegate 用它弹出录制面板
+@property (nonatomic, copy) void (^onBindHotKey)(NSDictionary *item);
+/// 条目热键被清除：AppDelegate 用它注销对应全局热键
+@property (nonatomic, copy) void (^onHotKeyBindingChanged)(NSString *itemID);
+/// 内容刷新后：AppDelegate 用它按 Store 重算条目热键注册
+@property (nonatomic, copy) void (^onContentReloaded)(void);
 /// 面板出现/收起：AppDelegate 用它把左下角 L 形角标一起藏/显，避免压在面板边上
 @property (nonatomic, copy) void (^onPresentationChange)(BOOL shown);
 - (NSWindow *)panelWindow;

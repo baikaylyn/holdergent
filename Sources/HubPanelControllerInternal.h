@@ -119,6 +119,8 @@
 - (void)hidePanel;
 - (void)openItem:(NSDictionary *)item;
 - (void)selectItemWithID:(NSString *)identifier;
+- (void)bindHotKeyForItem:(NSDictionary *)item;
+- (void)clearHotKeyForItem:(NSDictionary *)item;
 - (void)springLoadPath:(NSString *)path;
 - (void)cancelSpringLoad;
 @end

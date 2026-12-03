@@ -291,6 +291,71 @@
     [self save];
 }
 
+- (NSMutableDictionary *)mutableItemWithID:(NSString *)identifier inArray:(NSMutableArray *)items {
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        NSMutableDictionary *item = items[i];
+        if ([item[@"id"] isEqual:identifier]) {
+            if (![item isKindOfClass:[NSMutableDictionary class]]) {
+                item = [item mutableCopy];
+                items[i] = item;
+            }
+            return item;
+        }
+    }
+    return nil;
+}
+
+- (UInt32)hotKeyCodeForItemID:(NSString *)identifier {
+    for (NSDictionary *item in self.currentItems) {
+        if ([item[@"id"] isEqual:identifier]) { return [item[@"hotKeyCode"] unsignedIntValue]; }
+    }
+    return 0;
+}
+
+- (UInt32)hotKeyModifiersForItemID:(NSString *)identifier {
+    for (NSDictionary *item in self.currentItems) {
+        if ([item[@"id"] isEqual:identifier]) { return [item[@"hotKeyModifiers"] unsignedIntValue]; }
+    }
+    return 0;
+}
+
+- (void)setItemHotKeyCode:(UInt32)code modifiers:(UInt32)modifiers itemID:(NSString *)identifier {
+    NSMutableArray *items = self.currentWorkspace[@"items"];
+    if (![items isKindOfClass:[NSMutableArray class]]) { return; }
+    NSMutableDictionary *item = [self mutableItemWithID:identifier inArray:items];
+    if (!item) { return; }
+    if (code == 0 || modifiers == 0) {
+        [item removeObjectForKey:@"hotKeyCode"];
+        [item removeObjectForKey:@"hotKeyModifiers"];
+    } else {
+        item[@"hotKeyCode"] = @(code);
+        item[@"hotKeyModifiers"] = @(modifiers);
+    }
+    [self save];
+}
+
+- (void)clearItemHotKey:(NSString *)identifier {
+    [self setItemHotKeyCode:0 modifiers:0 itemID:identifier];
+}
+
+- (NSArray<NSDictionary *> *)allHotKeyBoundItems {
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSMutableDictionary *ws in self.workspaces) {
+        NSMutableArray *items = ws[@"items"];
+        if (![items isKindOfClass:[NSArray class]]) { continue; }
+        for (NSDictionary *item in items) {
+            UInt32 code = [item[@"hotKeyCode"] unsignedIntValue];
+            UInt32 mods = [item[@"hotKeyModifiers"] unsignedIntValue];
+            if (code != 0 && mods != 0) {
+                [result addObject:@{ @"id": item[@"id"] ?: @"",
+                                     @"code": @(code),
+                                     @"modifiers": @(mods) }];
+            }
+        }
+    }
+    return result;
+}
+
 - (NSInteger)cleanMissingItems {
     NSMutableDictionary *ws = self.currentWorkspace;
     NSMutableArray *items = ws[@"items"];

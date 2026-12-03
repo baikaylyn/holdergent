@@ -401,6 +401,7 @@
     [self updateSelectionVisual];
     [self updateRunningIndicators];
     [self ensureRunningPolling];
+    if (self.onContentReloaded) { self.onContentReloaded(); }
 }
 
 /// 面板可见期间低频刷新运行指示点；不可见即停
@@ -962,5 +963,17 @@
         _selectedIndex = index;
         [self updateSelectionVisual];
     }
+}
+
+- (void)bindHotKeyForItem:(NSDictionary *)item {
+    if (item[@"id"] == nil) { return; }
+    if (self.onBindHotKey) { self.onBindHotKey(item); }
+}
+
+- (void)clearHotKeyForItem:(NSDictionary *)item {
+    NSString *identifier = item[@"id"];
+    if (identifier.length == 0) { return; }
+    [Store.shared clearItemHotKey:identifier];
+    if (self.onHotKeyBindingChanged) { self.onHotKeyBindingChanged(identifier); }
 }
 @end

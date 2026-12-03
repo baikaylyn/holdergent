@@ -22,6 +22,12 @@
 - (void)setupStatusItem;
 - (void)resetPanelSize;
 - (void)editHotKey;
+- (void)editItemHotKey:(NSDictionary *)item;
+- (void)registerItemHotKeyBinding:(NSDictionary *)binding;
+- (void)resyncItemHotKeys;
+- (NSDictionary *)findItemWithID:(NSString *)itemID;
+- (void)openItemWithID:(NSString *)itemID;
+- (void)alertHotKeyOccupied;
 - (void)rebuildLeftHandles;
 - (void)startHotCornerWatch;
 - (void)applyHandleScale:(CGFloat)scale;
@@ -38,6 +44,9 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     HotKeyCenter *_hotKeys;
     NSPanel *_hotKeyPanel;
     HotKeyRecorderView *_hotKeyRecorder;
+    // 当前录制面板编辑的条目：nil 表示编辑全局呼出热键
+    NSString *_hotKeyEditItemID;
+    NSDictionary *_hotKeyEditItem;
     // 每块屏一个把手：key 是 NSScreen 的 displayNumber
     NSMutableDictionary<NSNumber *, NSPanel *> *_handlePanels;
     NSMutableDictionary<NSNumber *, LeftHandleView *> *_handleViews;
@@ -63,6 +72,12 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     __weak typeof(self) weakSelf = self;
     _panel.onAddRequest = ^{ [weakSelf addItems]; };
     _panel.onWorkspaceChange = ^(NSInteger index) { [weakSelf rebuildMenu]; };
+    _panel.onBindHotKey = ^(NSDictionary *item) { [weakSelf editItemHotKey:item]; };
+    _panel.onHotKeyBindingChanged = ^(NSString *itemID) {
+        AppDelegate *strongSelf = weakSelf;
+        [strongSelf->_hotKeys unregisterOwner:itemID];
+    };
+    _panel.onContentReloaded = ^{ [weakSelf resyncItemHotKeys]; };
     _panel.onPresentationChange = ^(BOOL shown) {
         AppDelegate *strongSelf = weakSelf;
         [strongSelf showHandles:!shown animated:YES];
@@ -101,7 +116,15 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
         if (!strongSelf) { return; }
         if (strongSelf->_panel.isVisible) { [strongSelf->_panel hide]; } else { [strongSelf->_panel show]; }
     };
-    [_hotKeys registerWithKeyCode:Store.shared.hotKeyCode modifiers:Store.shared.hotKeyModifiers];
+    // 全局呼出热键
+    [_hotKeys registerOwner:@"__panel__"
+                    keyCode:Store.shared.hotKeyCode
+                  modifiers:Store.shared.hotKeyModifiers
+                    trigger:nil];
+    // 重注册已绑定的条目热键
+    for (NSDictionary *binding in Store.shared.allHotKeyBoundItems) {
+        [self registerItemHotKeyBinding:binding];
+    }
 
     [self setupStatusItem];
     [self setupLeftHandle];
@@ -661,29 +684,54 @@ static BOOL HGControlKeyHeld(void) {
 }
 
 - (void)editHotKey {
+    [self presentHotKeyEditorWithItem:nil
+                          initialCode:Store.shared.hotKeyCode
+                          initialMods:Store.shared.hotKeyModifiers
+                                title:@"设置呼出快捷键"];
+}
+
+- (void)editItemHotKey:(NSDictionary *)item {
+    NSString *itemID = item[@"id"];
+    if (itemID.length == 0) { return; }
+    [self presentHotKeyEditorWithItem:item
+                          initialCode:[Store.shared hotKeyCodeForItemID:itemID]
+                          initialMods:[Store.shared hotKeyModifiersForItemID:itemID]
+                                title:@"绑定条目快捷键"];
+}
+
+- (void)presentHotKeyEditorWithItem:(NSDictionary *)item
+                        initialCode:(UInt32)code
+                        initialMods:(UInt32)mods
+                              title:(NSString *)title {
     if (_hotKeyPanel) { return; }
+
+    _hotKeyEditItem = item;
+    _hotKeyEditItemID = item[@"id"];
+    NSString *editItemID = [_hotKeyEditItemID copy];
 
     NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 380, 196)
                                                 styleMask:NSWindowStyleMaskTitled
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
-    panel.title = @"设置呼出快捷键";
+    panel.title = title;
     panel.level = NSFloatingWindowLevel;
     panel.releasedWhenClosed = NO;
 
     NSView *content = panel.contentView;
 
-    NSTextField *title = [NSTextField labelWithString:@"按下新的组合键"];
-    title.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-    title.frame = NSMakeRect(24, 138, 332, 18);
-    [content addSubview:title];
+    NSTextField *heading = [NSTextField labelWithString:@"按下新的组合键"];
+    heading.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+    heading.frame = NSMakeRect(24, 138, 332, 18);
+    [content addSubview:heading];
 
     HotKeyRecorderView *recorder = [[HotKeyRecorderView alloc] initWithFrame:NSMakeRect(24, 74, 332, 54)];
-    [recorder setInitialKeyCode:Store.shared.hotKeyCode modifiers:Store.shared.hotKeyModifiers];
+    [recorder setInitialKeyCode:code modifiers:mods];
     [content addSubview:recorder];
 
-    NSTextField *note = [NSTextField labelWithString:[NSString stringWithFormat:@"当前：%@　　F 键可单独用，字母需带 ⌃⌥⇧⌘",
-                                                      HubHotKeyDisplayString(Store.shared.hotKeyCode, Store.shared.hotKeyModifiers)]];
+    NSString *noteText = item == nil
+        ? [NSString stringWithFormat:@"当前：%@　　F 键可单独用，字母需带 ⌃⌥⇧⌘", HubHotKeyDisplayString(code, mods)]
+        : @"按下组合键直达打开该条目；字母需带 ⌃⌥⇧⌘";
+    NSTextField *note = [NSTextField labelWithString:noteText];
     note.font = [NSFont systemFontOfSize:11.0];
     note.textColor = [NSColor secondaryLabelColor];
     note.frame = NSMakeRect(24, 48, 332, 16);
@@ -712,18 +760,27 @@ static BOOL HGControlKeyHeld(void) {
     [panel orderOut:nil];
 
     if (response == NSModalResponseOK && recorder.hasCapture) {
-        UInt32 keyCode = recorder.capturedKeyCode;
-        UInt32 modifiers = recorder.capturedModifiers;
-        if (keyCode != 0 && modifiers != 0) {
-            Store.shared.hotKeyCode = keyCode;
-            Store.shared.hotKeyModifiers = modifiers;
-            [Store.shared save];
-            if (![_hotKeys registerWithKeyCode:keyCode modifiers:modifiers]) {
-                NSBeep();
-                NSAlert *alert = [[NSAlert alloc] init];
-                alert.messageText = @"这个组合键被系统或其他应用占用了";
-                alert.informativeText = @"换一个组合键试试。";
-                [alert runModal];
+        UInt32 newCode = recorder.capturedKeyCode;
+        UInt32 newMods = recorder.capturedModifiers;
+        if (newCode != 0 && newMods != 0) {
+            if (item == nil) {
+                Store.shared.hotKeyCode = newCode;
+                Store.shared.hotKeyModifiers = newMods;
+                [Store.shared save];
+                if (![_hotKeys registerOwner:@"__panel__" keyCode:newCode modifiers:newMods trigger:nil]) {
+                    [self alertHotKeyOccupied];
+                }
+            } else {
+                __weak typeof(self) weakSelf = self;
+                BOOL ok = [_hotKeys registerOwner:editItemID
+                                          keyCode:newCode
+                                        modifiers:newMods
+                                          trigger:^{ [weakSelf openItemWithID:editItemID]; }];
+                if (ok) {
+                    [Store.shared setItemHotKeyCode:newCode modifiers:newMods itemID:editItemID];
+                } else {
+                    [self alertHotKeyOccupied];
+                }
             }
             [self rebuildMenu];
         }
@@ -731,6 +788,53 @@ static BOOL HGControlKeyHeld(void) {
 
     _hotKeyPanel = nil;
     _hotKeyRecorder = nil;
+    _hotKeyEditItem = nil;
+    _hotKeyEditItemID = nil;
+}
+
+- (void)registerItemHotKeyBinding:(NSDictionary *)binding {
+    NSString *itemID = [binding[@"id"] copy];
+    UInt32 code = [binding[@"code"] unsignedIntValue];
+    UInt32 mods = [binding[@"modifiers"] unsignedIntValue];
+    if (itemID.length == 0 || code == 0 || mods == 0) { return; }
+    __weak typeof(self) weakSelf = self;
+    [_hotKeys registerOwner:itemID keyCode:code modifiers:mods trigger:^{
+        [weakSelf openItemWithID:itemID];
+    }];
+}
+
+/// 内容刷新后：丢弃已失效的条目绑定，按 Store 现存条目重注册
+- (void)resyncItemHotKeys {
+    [_hotKeys unregisterItemBindings];
+    for (NSDictionary *binding in Store.shared.allHotKeyBoundItems) {
+        [self registerItemHotKeyBinding:binding];
+    }
+}
+
+- (NSDictionary *)findItemWithID:(NSString *)itemID {
+    for (NSDictionary *ws in Store.shared.workspaces) {
+        NSArray *items = ws[@"items"];
+        if (![items isKindOfClass:[NSArray class]]) { continue; }
+        for (NSDictionary *item in items) {
+            if ([item[@"id"] isEqual:itemID]) { return item; }
+        }
+    }
+    return nil;
+}
+
+- (void)openItemWithID:(NSString *)itemID {
+    NSDictionary *item = [self findItemWithID:itemID];
+    if (!item) { return; }  // 条目已移除：容错不动作，重启后随绑定表自愈
+    if (_panel.isVisible) { [_panel hide]; }
+    [_panel openItem:item];
+}
+
+- (void)alertHotKeyOccupied {
+    NSBeep();
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"这个组合键被系统或其他应用占用了";
+    alert.informativeText = @"换一个组合键试试。";
+    [alert runModal];
 }
 
 - (void)cancelHotKeyEdit:(id)sender {

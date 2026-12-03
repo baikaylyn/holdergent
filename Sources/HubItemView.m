@@ -367,6 +367,21 @@
             NSMenuItem *hide = [[NSMenuItem alloc] initWithTitle:@"隐藏条目" action:@selector(hideItem:) keyEquivalent:@""];
             hide.target = self;
             [menu addItem:hide];
+
+            UInt32 hkCode = [Store.shared hotKeyCodeForItemID:self.item[@"id"]];
+            UInt32 hkMods = [Store.shared hotKeyModifiersForItemID:self.item[@"id"]];
+            BOOL hkBound = (hkCode != 0 && hkMods != 0);
+            NSString *hkTitle = hkBound
+                ? [NSString stringWithFormat:@"修改快捷键（%@）", HubHotKeyDisplayString(hkCode, hkMods)]
+                : @"绑定快捷键…";
+            NSMenuItem *hotKey = [[NSMenuItem alloc] initWithTitle:hkTitle action:@selector(bindHotKey:) keyEquivalent:@""];
+            hotKey.target = self;
+            [menu addItem:hotKey];
+            if (hkBound) {
+                NSMenuItem *clearHK = [[NSMenuItem alloc] initWithTitle:@"清除快捷键" action:@selector(clearHotKey:) keyEquivalent:@""];
+                clearHK.target = self;
+                [menu addItem:clearHK];
+            }
         }
         NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"从工作空间移除" action:@selector(removeFromWorkspace:) keyEquivalent:@""];
         remove.target = self;
@@ -398,6 +413,14 @@
 
 - (void)hideItem:(id)sender {
     [self.controller hideItem:self.item];
+}
+
+- (void)bindHotKey:(id)sender {
+    [self.controller bindHotKeyForItem:self.item];
+}
+
+- (void)clearHotKey:(id)sender {
+    [self.controller clearHotKeyForItem:self.item];
 }
 
 - (void)copyFile:(id)sender {
