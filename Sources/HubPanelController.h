@@ -1,8 +1,9 @@
 #pragma once
 
 #import "HGCommon.h"
+@import QuickLookUI;
 
-@interface HubPanelController : NSObject <HubPanelActions>
+@interface HubPanelController : NSObject <HubPanelActions, QLPreviewPanelDataSource, QLPreviewPanelDelegate>
 @property (nonatomic, assign, readonly) BOOL isVisible;
 @property (nonatomic, copy) void (^onAddRequest)(void);
 @property (nonatomic, copy) void (^onWorkspaceChange)(NSInteger index);

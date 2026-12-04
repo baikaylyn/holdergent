@@ -141,6 +141,10 @@
         case 76:  // 回车（小键盘）
             [self openSelectedItem];
             return YES;
+        case 49:  // 空格：快速预览（搜索框聚焦时放行输入空格）
+            if (self.panelWindow.firstResponder == _searchField) { return NO; }
+            [self previewSelectedItem];
+            return YES;
         default: return NO;
     }
 }

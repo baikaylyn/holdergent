@@ -83,6 +83,9 @@
     // 底部选中条目元信息详情条
     NSView *_detailBar;
     NSTextField *_detailLabel;
+
+    // QuickLook 预览：当前可预览条目 URL 列表与起点下标
+    NSArray<NSURL *> *_previewURLs;
 }
 - (instancetype)init;
 - (NSWindow *)panelWindow;
@@ -121,6 +124,7 @@
 - (void)selectItemWithID:(NSString *)identifier;
 - (void)bindHotKeyForItem:(NSDictionary *)item;
 - (void)clearHotKeyForItem:(NSDictionary *)item;
+- (void)previewItem:(NSDictionary *)item;
 - (void)springLoadPath:(NSString *)path;
 - (void)cancelSpringLoad;
 @end
@@ -222,4 +226,13 @@
 - (void)flashBadgeText:(NSString *)text;
 - (void)handleDroppedURLs:(NSArray<NSURL *> *)urls;
 - (void)transferURLs:(NSArray<NSURL *> *)urls intoDirectory:(NSString *)directory move:(BOOL)move;
+@end
+
+@interface HubPanelController (Preview)
+/// 用系统 QuickLook 面板预览指定条目（右键入口）
+- (void)presentPreviewForItem:(NSDictionary *)item;
+/// 键盘空格：预览当前选中条目
+- (void)previewSelectedItem;
+/// 关闭系统 QuickLook 面板
+- (void)closePreviewPanel;
 @end

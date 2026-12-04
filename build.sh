@@ -11,7 +11,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 clang -fobjc-arc -fmodules -O2 \
   -mmacosx-version-min=13.0 \
-  -framework Cocoa -framework Carbon -framework ApplicationServices -framework QuartzCore \
+  -framework Cocoa -framework Carbon -framework ApplicationServices -framework QuartzCore -framework QuickLookUI \
   Sources/*.m \
   -o "$BIN"
 

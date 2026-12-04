@@ -2,6 +2,20 @@
 
 #import "HubPanelControllerInternal.h"
 
+/// 轻量 QLPreviewItem 包装：QLPreviewPanel 数据源需要遵循 QLPreviewItem 的对象
+@interface HubPreviewItem : NSObject <QLPreviewItem>
+@property (nonatomic, strong) NSURL *previewItemURL;
+- (instancetype)initWithURL:(NSURL *)url;
+@end
+
+@implementation HubPreviewItem
+- (instancetype)initWithURL:(NSURL *)url {
+    self = [super init];
+    if (self) { _previewItemURL = url; }
+    return self;
+}
+@end
+
 @implementation HubPanelController
 
 - (instancetype)init {
@@ -634,6 +648,7 @@
 
 - (void)hide {
     HubLog(@"hide called visible=%d", _panel.isVisible);
+    [self closePreviewPanel];
     [self stopDirectoryWatcher];
     if (_leftDockMode) { [self retractLeftDrawer]; return; }
     if (!_panel.isVisible) { return; }
@@ -975,5 +990,20 @@
     if (identifier.length == 0) { return; }
     [Store.shared clearItemHotKey:identifier];
     if (self.onHotKeyBindingChanged) { self.onHotKeyBindingChanged(identifier); }
+}
+
+- (void)previewItem:(NSDictionary *)item {
+    [self presentPreviewForItem:item];
+}
+
+#pragma mark - QLPreviewPanelDataSource
+
+- (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel *)panel {
+    return (NSInteger)_previewURLs.count;
+}
+
+- (id<QLPreviewItem>)previewPanel:(QLPreviewPanel *)panel previewItemAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_previewURLs.count) { return nil; }
+    return [[HubPreviewItem alloc] initWithURL:_previewURLs[index]];
 }
 @end

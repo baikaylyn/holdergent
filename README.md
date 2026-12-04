@@ -8,7 +8,7 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.11.1-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.12.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -64,11 +64,12 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 - 右键可「拷贝文件」（到访达 ⌘V 粘贴）或拷贝路径；图标下显示类型 / 大小副标题
 - 底部详情栏随选中条目显示类型、大小、修改时间与路径
 - 常用条目可绑定全局组合键，按下直达打开；同键互斥、与呼出热键互不占用
+- 空格或右键「快速预览」调出系统 QuickLook 浮层，方向键在条目间翻页
 - 图标滑轨、四边拖拽调整面板尺寸，多屏各自记忆位置
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.11.1.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.12.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 
@@ -79,7 +80,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 - 源码：`Sources/`（按控制器 / 视图 / 存储 / 事件拆分的多个 Objective-C 文件）
 - 图标：`tools/make_icon.py`（PIL 几何绘制）→ `assets/HolderGent.icns`
-- 当前版本 **1.11.1（build 23）**，开机自启由 LaunchAgent 托管
+- 当前版本 **1.12.0（build 24）**，开机自启由 LaunchAgent 托管
 - 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录

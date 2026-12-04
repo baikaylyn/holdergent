@@ -100,4 +100,6 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 - (void)bindHotKeyForItem:(NSDictionary *)item;
 /// 清除条目已绑的全局热键
 - (void)clearHotKeyForItem:(NSDictionary *)item;
+/// 用系统 QuickLook 面板预览该条目
+- (void)previewItem:(NSDictionary *)item;
 @end

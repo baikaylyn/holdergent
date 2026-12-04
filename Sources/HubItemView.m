@@ -347,6 +347,10 @@
         reveal.target = self;
         [menu addItem:reveal];
 
+        NSMenuItem *preview = [[NSMenuItem alloc] initWithTitle:@"快速预览" action:@selector(previewItem:) keyEquivalent:@""];
+        preview.target = self;
+        [menu addItem:preview];
+
         [menu addItem:[NSMenuItem separatorItem]];
     }
 
@@ -425,6 +429,10 @@
 
 - (void)copyFile:(id)sender {
     [self.controller copyFileToPasteboard:self.item];
+}
+
+- (void)previewItem:(id)sender {
+    [self.controller previewItem:self.item];
 }
 
 - (void)openDefault:(id)sender {
