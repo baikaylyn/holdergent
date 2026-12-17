@@ -5,6 +5,7 @@
 #import "Store.h"
 #import "LeftHandleView.h"
 #import "LeftPillView.h"
+#import "HubContextMenu.h"
 
 
 #pragma mark - Self Test（期 0 安全网，只走临时目录，不碰真实 store.json）
@@ -257,6 +258,77 @@ int HUBRenderHandleSheet(NSString *path) {
         [pillHover setHoveredForTest:YES];
         NSBitmapImageRep *rph = HUBRepFromView(pillHover, NSMakeSize(sm.windowWidth, sm.windowHeight));
         HUB_CHECK(![HUBSignature(rp) isEqualToString:HUBSignature(rph)], "左侧把手悬停态与常态不同");
+
+        // 自绘右键菜单：菜单项属性、行悬停/危险/禁用态、实心圆角卡片、尺寸计算
+        HubContextMenuItem *cmNormal = [HubContextMenuItem itemWithTitle:@"在访达中显示"
+                                                                  symbol:@"folder"
+                                                                 handler:^{}];
+        HubContextMenuItem *cmDanger = [HubContextMenuItem itemWithTitle:@"移到废纸篓"
+                                                                  symbol:@"trash"
+                                                                  detail:nil
+                                                             destructive:YES
+                                                                 handler:^{}];
+        HubContextMenuItem *cmDisabled = [HubContextMenuItem disabledItemWithTitle:@"正在处理…"
+                                                                           symbol:@"hourglass"];
+        HubContextMenuItem *cmHotKey = [HubContextMenuItem itemWithTitle:@"修改快捷键"
+                                                                  symbol:@"keyboard"
+                                                                  detail:@"⌥⌘↓"
+                                                             destructive:NO
+                                                                 handler:^{}];
+        HUB_CHECK(cmNormal.isEnabled && !cmNormal.isDestructive && !cmNormal.isSeparator, "菜单项：普通项可用非危险");
+        HUB_CHECK(cmDanger.isDestructive && !cmDisabled.isEnabled, "菜单项：危险项与禁用项标记正确");
+        HUB_CHECK([HubContextMenuItem separatorItem].isSeparator, "菜单项：分隔项识别");
+        HUB_CHECK([cmHotKey.detail isEqualToString:@"⌥⌘↓"], "菜单项：右侧快捷键小字保留");
+
+        HubContextMenuRowView *cmRowN = [[HubContextMenuRowView alloc] initWithItem:cmNormal];
+        HubContextMenuRowView *cmRowH = [[HubContextMenuRowView alloc] initWithItem:cmNormal];
+        [cmRowH setHoveredForTest:YES];
+        NSBitmapImageRep *rcmN = HUBRepFromView(cmRowN, NSMakeSize(260, 32));
+        NSBitmapImageRep *rcmH = HUBRepFromView(cmRowH, NSMakeSize(260, 32));
+        HUB_CHECK(HUBInkRatioAbove(rcmN, 20) > 0.01, "菜单行常态有绘制");
+        HUB_CHECK(![HUBSignature(rcmN) isEqualToString:HUBSignature(rcmH)], "菜单行悬停态与常态不同");
+
+        HubContextMenuRowView *cmRowD = [[HubContextMenuRowView alloc] initWithItem:cmDanger];
+        [cmRowD setHoveredForTest:YES];
+        NSBitmapImageRep *rcmD = HUBRepFromView(cmRowD, NSMakeSize(260, 32));
+        HUB_CHECK(![HUBSignature(rcmD) isEqualToString:HUBSignature(rcmH)], "危险项悬停用暖色区分");
+
+        HubContextMenuRowView *cmRowOff = [[HubContextMenuRowView alloc] initWithItem:cmDisabled];
+        NSBitmapImageRep *rcmOff = HUBRepFromView(cmRowOff, NSMakeSize(260, 32));
+        HUB_CHECK(![HUBSignature(rcmOff) isEqualToString:HUBSignature(rcmN)], "禁用项与可用项观感不同");
+
+        HubContextMenuItem *cmLong = [HubContextMenuItem itemWithTitle:@"这是一个非常非常非常非常非常非常非常非常长的菜单项标题用来验证宽度上限"
+                                                               symbol:@"folder"
+                                                              handler:^{}];
+        NSSize cmSize2 = [HubContextMenu sizeForItems:@[cmNormal, cmHotKey]
+                                               header:@"Safari"
+                                               detail:@"/Applications/Safari.app"];
+        NSSize cmSize5 = [HubContextMenu sizeForItems:@[cmNormal, cmHotKey, cmNormal, cmDanger, cmNormal]
+                                               header:@"Safari"
+                                               detail:@"/Applications/Safari.app"];
+        HUB_CHECK(cmSize5.height > cmSize2.height, "菜单高度随条目数增加");
+        HUB_CHECK(cmSize2.width >= 236.0 && cmSize2.width <= 360.0, "菜单宽度落在 236–360 区间");
+        NSSize cmSizeLong = [HubContextMenu sizeForItems:@[cmLong] header:nil detail:nil];
+        HUB_CHECK(cmSizeLong.width <= 360.0, "超长标题宽度夹到上限");
+
+        HubContextMenuPanelView *cmCard = [[HubContextMenuPanelView alloc] initWithFrame:NSMakeRect(0, 0, 260, 180)];
+        NSBitmapImageRep *rcmCard = HUBRepFromView(cmCard, NSMakeSize(260, 180));
+        HUB_CHECK(HUBInkRatioAbove(rcmCard, 250) > 0.5, "菜单卡片主体实心深色");
+        unsigned char *cmPx = rcmCard.bitmapData;
+        if (cmPx) {
+            NSInteger cmBpr = rcmCard.bytesPerRow;
+            unsigned char cornerA = cmPx[3];
+            unsigned char centerA = cmPx[(90 * cmBpr) + (130 * 4) + 3];
+            HUB_CHECK(cornerA < 40 && centerA > 240, "菜单卡片圆角外透明、内部不透明");
+        } else {
+            HUB_CHECK(NO, "菜单卡片圆角外透明、内部不透明");
+        }
+
+        HubContextMenuHeaderView *cmHeader = [[HubContextMenuHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 260, 42)];
+        cmHeader.title = @"Safari";
+        cmHeader.detail = @"/Applications/Safari.app";
+        NSBitmapImageRep *rcmHeader = HUBRepFromView(cmHeader, NSMakeSize(260, 42));
+        HUB_CHECK(HUBInkRatioAbove(rcmHeader, 20) > 0.01, "菜单头部标题与路径有绘制");
 
         if (path.length > 0) {
             CGFloat W = 540, H = 220;

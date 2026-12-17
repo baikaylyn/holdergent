@@ -60,10 +60,14 @@
     [self updateAppearanceAnimated:YES];
 }
 
-/// 右键弹控制器给的菜单（重命名 / 添加文件 / 删除）
+/// 右键弹自绘菜单（重命名 / 添加文件 / 删除）
 - (void)rightMouseDown:(NSEvent *)event {
-    if (!self.menu) { return; }
-    [NSMenu popUpContextMenu:self.menu withEvent:event forView:self];
+    if (self.contextMenuItems.count == 0) { return; }
+    NSPoint mouse = [NSEvent mouseLocation];
+    [HubContextMenu popUpItems:self.contextMenuItems
+                        header:self.title
+                        detail:nil
+                 atScreenPoint:NSMakePoint(mouse.x + 4.0, mouse.y - 2.0)];
 }
 
 - (void)updateAppearanceAnimated:(BOOL)animated {

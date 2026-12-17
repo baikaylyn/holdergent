@@ -41,6 +41,22 @@
     return _leftDockMode;
 }
 
+- (void)completeLeftAnimationToTarget:(CGFloat)target {
+    _leftTimer = nil;
+    HubLog(@"left anim end target=%.2f frame=%@", target, NSStringFromRect(_panel.frame));
+    if (target <= 0.001) {
+        _leftDockMode = NO;
+        _pinnedScreen = nil;
+        _leftProgress = 0.0;
+        [_panel orderOut:nil];
+        if (self.onPresentationChange) { self.onPresentationChange(NO); }
+        [_panel setFrameOrigin:NSMakePoint(_leftTargetX, _leftBaseY)];
+    } else {
+        _leftProgress = 1.0;
+        [self applyLeftFrame];
+    }
+}
+
 - (void)animateLeftToProgress:(CGFloat)target duration:(NSTimeInterval)duration {
     [_leftTimer invalidate];
     _leftTimer = nil;
@@ -59,15 +75,69 @@
         [strongSelf applyLeftFrame];
         if (progress >= 1.0) {
             [timer invalidate];
-            strongSelf->_leftTimer = nil;
-            HubLog(@"left anim end target=%.2f frame=%@", target, NSStringFromRect(strongSelf->_panel.frame));
-            if (target <= 0.001) {
-                strongSelf->_leftDockMode = NO;
-                strongSelf->_pinnedScreen = nil;
-                [strongSelf->_panel orderOut:nil];
-                if (strongSelf.onPresentationChange) { strongSelf.onPresentationChange(NO); }
-                [strongSelf->_panel setFrameOrigin:NSMakePoint(strongSelf->_leftTargetX, strongSelf->_leftBaseY)];
-            }
+            [strongSelf completeLeftAnimationToTarget:target];
+        }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_leftTimer forMode:NSRunLoopCommonModes];
+}
+
+/// 松手吸附：把抽屉用轻微过冲的弹簧收拢到 target，保留甩动初速（velocity 为进度/秒，向右为正）
+- (void)settleLeftToProgress:(CGFloat)target velocity:(CGFloat)velocity {
+    [_leftTimer invalidate];
+    _leftTimer = nil;
+
+    if (!_leftDockMode) {
+        if (target <= 0.001) { return; }
+        [self beginLeftPresentation];
+    }
+
+    __block CGFloat x = _leftProgress - target;
+    __block CGFloat v = velocity;
+    if (fabs(x) < 0.001 && fabs(v) < 0.02) {
+        _leftProgress = target;
+        [self applyLeftFrame];
+        [self completeLeftAnimationToTarget:target];
+        return;
+    }
+
+    // 阻尼弹簧参数：略欠阻尼（ζ=0.86 → 约 0.5% 轻过冲），ω=19 约 0.25s 到位
+    const CGFloat omega = 19.0;
+    const CGFloat zeta = 0.86;
+    __block CFTimeInterval last = CACurrentMediaTime();
+    NSTimeInterval startTime = CACurrentMediaTime();
+    __weak typeof(self) weakSelf = self;
+    _leftTimer = [NSTimer timerWithTimeInterval:(1.0 / 60.0) repeats:YES block:^(NSTimer *timer) {
+        HubPanelController *strongSelf = weakSelf;
+        if (!strongSelf) { [timer invalidate]; return; }
+        CFTimeInterval now = CACurrentMediaTime();
+        double elapsed = now - last;
+        last = now;
+        if (elapsed <= 0.0) { elapsed = 1.0 / 60.0; }
+        if (elapsed > 0.05) { elapsed = 0.05; }
+
+        int steps = (int)ceil(elapsed / (1.0 / 240.0));
+        if (steps < 1) { steps = 1; }
+        if (steps > 12) { steps = 12; }
+        double h = elapsed / steps;
+        for (int i = 0; i < steps; i++) {
+            double a = -omega * omega * x - 2.0 * zeta * omega * v;
+            v += a * h;
+            x += v * h;
+        }
+
+        CGFloat raw = target + x;
+        if (raw < -0.03) { raw = -0.03; x = raw - target; if (v < 0.0) { v = 0.0; } }
+        if (raw > 1.03) { raw = 1.03; x = raw - target; if (v > 0.0) { v = 0.0; } }
+        strongSelf->_leftProgress = raw;
+        [strongSelf applyLeftFrame];
+
+        BOOL settled = (fabs(x) < 0.0015 && fabs(v) < 0.03);
+        BOOL timedOut = (now - startTime > 1.2);
+        if (settled || timedOut) {
+            [timer invalidate];
+            strongSelf->_leftProgress = target;
+            [strongSelf applyLeftFrame];
+            [strongSelf completeLeftAnimationToTarget:target];
         }
     }];
     [[NSRunLoop mainRunLoop] addTimer:_leftTimer forMode:NSRunLoopCommonModes];

@@ -522,23 +522,22 @@
         tab.selectedTab = (i == current);
         // 工作空间多起来时让标签自己让位，而不是把右侧滑轨挤出去
         [tab setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-        tab.menu = [self tabContextMenuForIndex:i];
+        tab.contextMenuItems = [self tabContextMenuItemsForIndex:i];
         [_tabStack addArrangedSubview:tab];
     }
 }
 
-- (NSMenu *)tabContextMenuForIndex:(NSInteger)index {
-    NSMenu *menu = [[NSMenu alloc] init];
+- (NSArray<HubContextMenuItem *> *)tabContextMenuItemsForIndex:(NSInteger)index {
+    __weak HubPanelController *weakSelf = self;
+    NSMutableArray<HubContextMenuItem *> *items = [NSMutableArray array];
 
-    NSMenuItem *rename = [[NSMenuItem alloc] initWithTitle:@"重命名…" action:@selector(renameWorkspaceFromMenu:) keyEquivalent:@""];
-    rename.tag = index;
-    rename.target = self;
-    [menu addItem:rename];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"重命名…"
+                                                symbol:@"pencil"
+                                               handler:^{ [weakSelf renameWorkspaceFromMenu:index]; }]];
 
-    NSMenuItem *add = [[NSMenuItem alloc] initWithTitle:@"添加文件到此处…" action:@selector(addFilesToWorkspaceFromMenu:) keyEquivalent:@""];
-    add.tag = index;
-    add.target = self;
-    [menu addItem:add];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"添加文件到此处…"
+                                                symbol:@"folder.badge.plus"
+                                               handler:^{ [weakSelf addFilesToWorkspaceFromMenu:index]; }]];
 
     NSString *folder = nil;
     if (index >= 0 && index < (NSInteger)Store.shared.workspaces.count) {
@@ -546,34 +545,30 @@
         if ([candidate isKindOfClass:[NSString class]] && candidate.length > 0) { folder = candidate; }
     }
     if (folder) {
-        NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"在访达中显示这个文件夹" action:@selector(revealWorkspaceFolderFromMenu:) keyEquivalent:@""];
-        reveal.tag = index;
-        reveal.target = self;
-        [menu addItem:reveal];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"在访达中显示这个文件夹"
+                                                    symbol:@"folder"
+                                                   handler:^{ [weakSelf revealWorkspaceFolderFromMenu:index]; }]];
     }
 
     if (index == Store.shared.currentIndex && [self hasMissingItems]) {
-        NSMenuItem *clean = [[NSMenuItem alloc] initWithTitle:@"清理失效条目"
-                                                        action:@selector(cleanMissingItems:)
-                                                 keyEquivalent:@""];
-        clean.target = self;
-        [menu addItem:clean];
-        [menu addItem:[NSMenuItem separatorItem]];
-    } else {
-        [menu addItem:[NSMenuItem separatorItem]];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"清理失效条目"
+                                                    symbol:@"sparkles"
+                                                   handler:^{ [weakSelf cleanMissingItems:nil]; }]];
     }
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"删除这个分类" action:@selector(deleteWorkspaceFromMenu:) keyEquivalent:@""];
-    remove.tag = index;
-    remove.target = self;
+    HubContextMenuItem *remove = [HubContextMenuItem itemWithTitle:@"删除这个分类"
+                                                             symbol:@"trash"
+                                                             detail:nil
+                                                        destructive:YES
+                                                            handler:^{ [weakSelf deleteWorkspaceFromMenu:index]; }];
     remove.enabled = (Store.shared.workspaces.count > 1);
-    [menu addItem:remove];
+    [items addObject:remove];
 
-    return menu;
+    return items;
 }
 
-- (void)revealWorkspaceFolderFromMenu:(NSMenuItem *)sender {
-    NSInteger index = sender.tag;
+- (void)revealWorkspaceFolderFromMenu:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)Store.shared.workspaces.count) { return; }
     NSString *folder = Store.shared.workspaces[index][@"folder"];
     if (![folder isKindOfClass:[NSString class]] || folder.length == 0) { return; }
@@ -648,6 +643,7 @@
 
 - (void)hide {
     HubLog(@"hide called visible=%d", _panel.isVisible);
+    [HubContextMenu dismiss];
     [self closePreviewPanel];
     [self stopDirectoryWatcher];
     if (_leftDockMode) { [self retractLeftDrawer]; return; }
@@ -770,6 +766,9 @@
 }
 
 - (void)setLeftPullProgress:(CGFloat)progress {
+    // 拖拽接管：立刻停掉上一次松手还在跑的吸附动画，避免和手指打架
+    [_leftTimer invalidate];
+    _leftTimer = nil;
     if (!_leftDockMode) { [self beginLeftPresentation]; }
     _leftProgress = MAX(0.0, MIN(1.0, progress));
     [self applyLeftFrame];

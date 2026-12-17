@@ -4,12 +4,14 @@
 #import "HGCommon.h"
 #import "Store.h"
 #import "HubPanelController.h"
+#import "HubPanelControllerInternal.h"
 #import "MouseTap.h"
 #import "HotKeyCenter.h"
 #import "HotKeyRecorderView.h"
 #import "LeftHandleView.h"
 #import "LeftPillView.h"
 #import "HubTabButton.h"
+#import "HubContextMenu.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface HubPanelController (KeyboardForward)
@@ -166,6 +168,11 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
         AppDelegate *strongSelf = weakSelf;
         HubPanelController *panel = strongSelf->_panel;
         if (!panel) { return event; }
+        // 自绘右键菜单开着时，键盘事件只服务菜单：Esc 收起，其余吞掉免得误触面板快捷键
+        if ([HubContextMenu isShowing]) {
+            if (event.keyCode == 53) { [HubContextMenu dismiss]; }
+            return nil;
+        }
         // Esc：先退出浏览层，已经在顶层才关面板
         if (event.keyCode == 53) {
             if ([panel isBrowsing]) {
@@ -543,16 +550,21 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
             [strongSelf->_panel presentLeftDrawer];
         }
     };
-    sideView.onCommit = ^(BOOL open) {
+    sideView.onCommit = ^(BOOL open, CGFloat progressVelocity) {
         AppDelegate *strongSelf = weakSelf;
         if (!strongSelf) { return; }
         [strongSelf->_panel pinToScreen:weakScreen];
-        if (open) { [strongSelf->_panel presentLeftDrawer]; }
-        else { [strongSelf->_panel retractLeftDrawer]; }
+        [strongSelf->_panel settleLeftToProgress:(open ? 1.0 : 0.0) velocity:progressVelocity];
     };
     sideView.isOpenProvider = ^BOOL {
         AppDelegate *strongSelf = weakSelf;
         return strongSelf ? strongSelf->_panel.isLeftDocked : NO;
+    };
+    sideView.travelProvider = ^CGFloat {
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return 420.0; }
+        NSWindow *win = strongSelf->_panel.panelWindow;
+        return win ? NSWidth(win.frame) : 420.0;
     };
     sidePanel.contentView = sideView;
     _sidePanels[key] = sidePanel;
@@ -760,6 +772,8 @@ static BOOL HGControlKeyHeld(void) {
     // 离开即收起只在「触发角」呼出方式下生效；点角标模式维持点外部才关
     if (!Store.shared.cornerHandleEnabled || Store.shared.cornerActivationMode != 1) { return; }
     if (!_panel.isVisible) { return; }
+    // 右键菜单开着时不按「鼠标离开面板」收起：菜单可能伸出面板边界
+    if ([HubContextMenu isShowing]) { return; }
     // 按住 Control：面板保持常驻，不随鼠标离开收起
     if (HGControlKeyHeld()) { return; }
     // 拖拽文件 / 拖抽屉路过框外时不要抢着关

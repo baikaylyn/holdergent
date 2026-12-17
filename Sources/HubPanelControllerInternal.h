@@ -10,6 +10,7 @@
 #import "HubGridView.h"
 #import "HubTabButton.h"
 #import "HubTabBar.h"
+#import "HubContextMenu.h"
 
 @interface HubPanelController () {
     WheelPanel *_panel;
@@ -97,8 +98,8 @@
 - (void)finishContentTransition;
 - (NSRect)centeredFrameForSize:(NSSize)size;
 - (void)rebuildTabs;
-- (NSMenu *)tabContextMenuForIndex:(NSInteger)index;
-- (void)revealWorkspaceFolderFromMenu:(NSMenuItem *)sender;
+- (NSArray<HubContextMenuItem *> *)tabContextMenuItemsForIndex:(NSInteger)index;
+- (void)revealWorkspaceFolderFromMenu:(NSInteger)index;
 - (void)refreshContent;
 - (void)forceRefreshContent;
 - (void)scrollBoundsChanged:(NSNotification *)notification;
@@ -141,6 +142,8 @@
 - (void)applyLeftFrame;
 - (BOOL)isLeftDocked;
 - (void)animateLeftToProgress:(CGFloat)target duration:(NSTimeInterval)duration;
+- (void)settleLeftToProgress:(CGFloat)target velocity:(CGFloat)velocity;
+- (void)completeLeftAnimationToTarget:(CGFloat)target;
 - (void)clampPanelIntoVisibleFrame;
 - (void)centerPanelAnimated:(BOOL)animated;
 - (void)playGlassSweep;
@@ -193,9 +196,9 @@
 - (void)addMenuTapped:(NSButton *)sender;
 - (NSMenu *)addMenu;
 - (void)addFilesAction:(id)sender;
-- (void)renameWorkspaceFromMenu:(NSMenuItem *)sender;
-- (void)addFilesToWorkspaceFromMenu:(NSMenuItem *)sender;
-- (void)deleteWorkspaceFromMenu:(NSMenuItem *)sender;
+- (void)renameWorkspaceFromMenu:(NSInteger)index;
+- (void)addFilesToWorkspaceFromMenu:(NSInteger)index;
+- (void)deleteWorkspaceFromMenu:(NSInteger)index;
 - (NSString *)promptNameWithTitle:(NSString *)title defaultName:(NSString *)defaultName hint:(NSString *)hint;
 - (void)sizeSliderChanged:(NSSlider *)sender;
 - (void)scheduleSizeCommit;

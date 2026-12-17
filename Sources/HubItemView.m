@@ -3,6 +3,7 @@
 #import "HubItemView.h"
 #import "Store.h"
 #import "HGCommon.h"
+#import "HubContextMenu.h"
 
 
 @implementation HubItemView {
@@ -330,85 +331,91 @@
 - (void)rightMouseDown:(NSEvent *)event {
     BOOL browsing = [self.item[@"mode"] isEqualToString:@"browse"];
     BOOL missing = [self isMissing];
-    NSMenu *menu = [[NSMenu alloc] init];
+    NSMutableArray<HubContextMenuItem *> *items = [NSMutableArray array];
+    __weak HubItemView *weakSelf = self;
 
     if (!missing) {
-        NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"打开" action:@selector(openDefault:) keyEquivalent:@""];
-        open.target = self;
-        [menu addItem:open];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"打开"
+                                                    symbol:@"arrow.up.forward.app"
+                                                   handler:^{ [weakSelf openDefault:nil]; }]];
 
         if ([self isBrowsable]) {
-            NSMenuItem *browse = [[NSMenuItem alloc] initWithTitle:@"在面板中浏览" action:@selector(browseInPanel:) keyEquivalent:@""];
-            browse.target = self;
-            [menu addItem:browse];
+            [items addObject:[HubContextMenuItem itemWithTitle:@"在面板中浏览"
+                                                        symbol:@"square.grid.2x2"
+                                                       handler:^{ [weakSelf browseInPanel:nil]; }]];
         }
 
-        NSMenuItem *reveal = [[NSMenuItem alloc] initWithTitle:@"在访达中显示" action:@selector(revealInFinder:) keyEquivalent:@""];
-        reveal.target = self;
-        [menu addItem:reveal];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"在访达中显示"
+                                                    symbol:@"folder"
+                                                   handler:^{ [weakSelf revealInFinder:nil]; }]];
 
-        NSMenuItem *preview = [[NSMenuItem alloc] initWithTitle:@"快速预览" action:@selector(previewItem:) keyEquivalent:@""];
-        preview.target = self;
-        [menu addItem:preview];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"快速预览"
+                                                    symbol:@"eye"
+                                                   handler:^{ [weakSelf previewItem:nil]; }]];
 
-        [menu addItem:[NSMenuItem separatorItem]];
+        [items addObject:[HubContextMenuItem separatorItem]];
     }
 
     if (browsing) {
         NSString *name = Store.shared.currentWorkspace[@"name"] ?: @"工作空间";
-        NSMenuItem *add = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"添加到「%@」", name]
-                                                     action:@selector(addToWorkspace:)
-                                              keyEquivalent:@""];
-        add.target = self;
-        [menu addItem:add];
+        [items addObject:[HubContextMenuItem itemWithTitle:[NSString stringWithFormat:@"添加到「%@」", name]
+                                                    symbol:@"folder.badge.plus"
+                                                   handler:^{ [weakSelf addToWorkspace:nil]; }]];
     } else {
         if (!missing) {
-            NSString *pinTitle = [self isPinned] ? @"取消置顶" : @"置顶";
-            NSMenuItem *pin = [[NSMenuItem alloc] initWithTitle:pinTitle action:@selector(togglePin:) keyEquivalent:@""];
-            pin.target = self;
-            [menu addItem:pin];
+            BOOL pinned = [self isPinned];
+            [items addObject:[HubContextMenuItem itemWithTitle:(pinned ? @"取消置顶" : @"置顶")
+                                                        symbol:(pinned ? @"pin.slash" : @"pin")
+                                                       handler:^{ [weakSelf togglePin:nil]; }]];
 
-            NSMenuItem *hide = [[NSMenuItem alloc] initWithTitle:@"隐藏条目" action:@selector(hideItem:) keyEquivalent:@""];
-            hide.target = self;
-            [menu addItem:hide];
+            [items addObject:[HubContextMenuItem itemWithTitle:@"隐藏条目"
+                                                        symbol:@"eye.slash"
+                                                       handler:^{ [weakSelf hideItem:nil]; }]];
 
             UInt32 hkCode = [Store.shared hotKeyCodeForItemID:self.item[@"id"]];
             UInt32 hkMods = [Store.shared hotKeyModifiersForItemID:self.item[@"id"]];
             BOOL hkBound = (hkCode != 0 && hkMods != 0);
-            NSString *hkTitle = hkBound
-                ? [NSString stringWithFormat:@"修改快捷键（%@）", HubHotKeyDisplayString(hkCode, hkMods)]
-                : @"绑定快捷键…";
-            NSMenuItem *hotKey = [[NSMenuItem alloc] initWithTitle:hkTitle action:@selector(bindHotKey:) keyEquivalent:@""];
-            hotKey.target = self;
-            [menu addItem:hotKey];
+            NSString *hkTitle = hkBound ? @"修改快捷键" : @"绑定快捷键…";
+            NSString *hkDetail = hkBound ? HubHotKeyDisplayString(hkCode, hkMods) : nil;
+            [items addObject:[HubContextMenuItem itemWithTitle:hkTitle
+                                                        symbol:@"keyboard"
+                                                        detail:hkDetail
+                                                   destructive:NO
+                                                       handler:^{ [weakSelf bindHotKey:nil]; }]];
             if (hkBound) {
-                NSMenuItem *clearHK = [[NSMenuItem alloc] initWithTitle:@"清除快捷键" action:@selector(clearHotKey:) keyEquivalent:@""];
-                clearHK.target = self;
-                [menu addItem:clearHK];
+                [items addObject:[HubContextMenuItem itemWithTitle:@"清除快捷键"
+                                                            symbol:@"xmark.circle"
+                                                           handler:^{ [weakSelf clearHotKey:nil]; }]];
             }
         }
-        NSMenuItem *remove = [[NSMenuItem alloc] initWithTitle:@"从工作空间移除" action:@selector(removeFromWorkspace:) keyEquivalent:@""];
-        remove.target = self;
-        [menu addItem:remove];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"从工作空间移除"
+                                                    symbol:@"minus.circle"
+                                                   handler:^{ [weakSelf removeFromWorkspace:nil]; }]];
     }
 
     if (!missing) {
-        NSMenuItem *copyFile = [[NSMenuItem alloc] initWithTitle:@"拷贝文件" action:@selector(copyFile:) keyEquivalent:@""];
-        copyFile.target = self;
-        [menu addItem:copyFile];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"拷贝文件"
+                                                    symbol:@"doc.on.doc"
+                                                   handler:^{ [weakSelf copyFile:nil]; }]];
     }
 
-    NSMenuItem *copyPath = [[NSMenuItem alloc] initWithTitle:@"拷贝路径" action:@selector(copyPath:) keyEquivalent:@""];
-    copyPath.target = self;
-    [menu addItem:copyPath];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"拷贝路径"
+                                                symbol:@"link"
+                                               handler:^{ [weakSelf copyPath:nil]; }]];
 
     if (!missing) {
-        NSMenuItem *trash = [[NSMenuItem alloc] initWithTitle:@"移到废纸篓" action:@selector(moveToTrash:) keyEquivalent:@""];
-        trash.target = self;
-        [menu addItem:trash];
+        [items addObject:[HubContextMenuItem itemWithTitle:@"移到废纸篓"
+                                                    symbol:@"trash"
+                                                    detail:nil
+                                               destructive:YES
+                                                   handler:^{ [weakSelf moveToTrash:nil]; }]];
     }
 
-    [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+    NSPoint mouse = [NSEvent mouseLocation];
+    [HubContextMenu popUpItems:items
+                        header:[self displayName]
+                        detail:self.item[@"path"]
+                 atScreenPoint:NSMakePoint(mouse.x + 4.0, mouse.y - 2.0)];
 }
 
 - (void)togglePin:(id)sender {

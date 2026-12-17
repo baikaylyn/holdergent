@@ -55,8 +55,7 @@ static NSString *HubMenuItemDisplayName(NSDictionary *item) {
     if (self.onAddRequest) { self.onAddRequest(); }
 }
 
-- (void)renameWorkspaceFromMenu:(NSMenuItem *)sender {
-    NSInteger index = sender.tag;
+- (void)renameWorkspaceFromMenu:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)Store.shared.workspaces.count) { return; }
     NSString *currentName = Store.shared.workspaces[index][@"name"] ?: @"";
     NSString *name = [self promptNameWithTitle:@"重命名工作空间" defaultName:currentName hint:@"只改显示名，不影响里面的条目。"];
@@ -66,8 +65,7 @@ static NSString *HubMenuItemDisplayName(NSDictionary *item) {
     [self refresh];
 }
 
-- (void)addFilesToWorkspaceFromMenu:(NSMenuItem *)sender {
-    NSInteger index = sender.tag;
+- (void)addFilesToWorkspaceFromMenu:(NSInteger)index {
     if (index >= 0 && index < (NSInteger)Store.shared.workspaces.count) {
         Store.shared.currentIndex = index;
         [Store.shared save];
@@ -75,8 +73,7 @@ static NSString *HubMenuItemDisplayName(NSDictionary *item) {
     if (self.onAddRequest) { self.onAddRequest(); }
 }
 
-- (void)deleteWorkspaceFromMenu:(NSMenuItem *)sender {
-    NSInteger index = sender.tag;
+- (void)deleteWorkspaceFromMenu:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)Store.shared.workspaces.count) { return; }
     if (Store.shared.workspaces.count <= 1) {
         NSBeep();
