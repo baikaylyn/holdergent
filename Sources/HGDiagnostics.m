@@ -4,6 +4,7 @@
 #import "HGCommon.h"
 #import "Store.h"
 #import "LeftHandleView.h"
+#import "LeftPillView.h"
 
 
 #pragma mark - Self Test（期 0 安全网，只走临时目录，不碰真实 store.json）
@@ -29,7 +30,7 @@ int HGStoreSelfTest(void) {
         HG_CHECK(st.currentIndex == 0, "currentIndex 从 0 开始");
         HG_CHECK(st.hotKeyCode == (UInt32)kVK_DownArrow, "默认快捷键 keyCode");
         HG_CHECK(st.preferredWidth == 0 && st.preferredHeight == 0, "默认尺寸 0（自适应）");
-        HG_CHECK(st.leftHandleEnabled && st.doubleTapOptionEnabled, "默认开关保持开启");
+        HG_CHECK(st.leftHandleEnabled && st.cornerHandleEnabled && st.doubleTapOptionEnabled, "默认开关保持开启（左侧把手 + 左下角 L + 双击 ⌥）");
 
         NSInteger newIdx = [st addWorkspaceNamed:@"自检分类"];
         HG_CHECK(newIdx == (NSInteger)st.workspaces.count - 1, "新建分类追加到末尾");
@@ -106,6 +107,28 @@ int HGStoreSelfTest(void) {
         Store *reloaded = [[Store alloc] initWithStorePath:storeFile];
         HG_CHECK(reloaded.workspaces.count == st.workspaces.count, "重新载入分类数量一致");
         HG_CHECK([reloaded.workspaces[newIdx][@"name"] isEqualToString:@"改名分类"], "重新载入保留分类名");
+
+        // 左侧把手与左下角 L 形角标相互独立：关一侧不影响另一侧
+        st.leftHandleEnabled = NO;
+        [st save];
+        Store *sepA = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK(!sepA.leftHandleEnabled && sepA.cornerHandleEnabled, "关左侧把手不影响左下角 L");
+        st.leftHandleEnabled = YES;
+        st.cornerHandleEnabled = NO;
+        [st save];
+        Store *sepB = [[Store alloc] initWithStorePath:storeFile];
+        HG_CHECK(sepB.leftHandleEnabled && !sepB.cornerHandleEnabled, "关左下角 L 不影响左侧把手");
+        st.cornerHandleEnabled = YES;
+        [st save];
+
+        // 旧 store 没有 cornerHandleEnabled 字段时，默认开启左下角 L
+        NSString *legacyFile = [dir stringByAppendingPathComponent:@"legacy.json"];
+        NSDictionary *legacy = @{ @"workspaces": @[@{ @"name": @"旧分类", @"items": @[] }],
+                                  @"currentIndex": @0,
+                                  @"leftHandleEnabled": @NO };
+        [[NSJSONSerialization dataWithJSONObject:legacy options:0 error:NULL] writeToFile:legacyFile atomically:YES];
+        Store *legacyStore = [[Store alloc] initWithStorePath:legacyFile];
+        HG_CHECK(!legacyStore.leftHandleEnabled && legacyStore.cornerHandleEnabled, "旧 store 缺 cornerHandleEnabled 时默认开启左下角 L");
 
         [fm removeItemAtPath:dir error:NULL];
         printf("== %s：%d 项失败 ==\n", failures == 0 ? "通过" : "失败", failures);
@@ -222,6 +245,18 @@ int HUBRenderHandleSheet(NSString *path) {
         hZone.zoneSegment = 2;
         NSBitmapImageRep *rhz = HUBRepFromView(hZone, NSMakeSize(m10.arm, m10.zoneThick));
         HUB_CHECK(HUBInkRatioAbove(rhz, 20) < 0.01, "水平热区视图透明不绘制");
+
+        // 左侧抽屉把手（独立药丸）：窗口只比药丸大一圈，绘制与悬停态都正常
+        HubSideHandleMetrics sm = HubSideHandleMetricsMake();
+        HUB_CHECK(sm.pillWidth >= 4.0 && sm.pillHeight >= 60.0, "左侧把手药丸尺寸下限");
+        HUB_CHECK(sm.windowWidth > sm.pillWidth && sm.windowHeight > sm.pillHeight, "左侧把手窗口比药丸大一圈命中余量");
+        LeftPillView *pill = [[LeftPillView alloc] initWithFrame:NSMakeRect(0, 0, sm.windowWidth, sm.windowHeight)];
+        NSBitmapImageRep *rp = HUBRepFromView(pill, NSMakeSize(sm.windowWidth, sm.windowHeight));
+        HUB_CHECK(HUBInkRatioAbove(rp, 20) > 0.05, "左侧把手常态有绘制");
+        LeftPillView *pillHover = [[LeftPillView alloc] initWithFrame:NSMakeRect(0, 0, sm.windowWidth, sm.windowHeight)];
+        [pillHover setHoveredForTest:YES];
+        NSBitmapImageRep *rph = HUBRepFromView(pillHover, NSMakeSize(sm.windowWidth, sm.windowHeight));
+        HUB_CHECK(![HUBSignature(rp) isEqualToString:HUBSignature(rph)], "左侧把手悬停态与常态不同");
 
         if (path.length > 0) {
             CGFloat W = 540, H = 220;

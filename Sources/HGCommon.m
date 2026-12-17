@@ -265,3 +265,13 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale) {
     m.zoneThick = m.thickness + 8.0;   // 热区余量左右各 4pt
     return m;
 }
+
+/// 左侧抽屉把手：贴屏幕左缘中部的竖向药丸，尺寸固定（不随角标缩放）
+HubSideHandleMetrics HubSideHandleMetricsMake(void) {
+    HubSideHandleMetrics m;
+    m.pillWidth = 6.0;       // 药丸宽（和 L 形角标 1.0 档臂粗同量级）
+    m.pillHeight = 96.0;     // 药丸高
+    m.windowWidth = 16.0;    // 贴左缘：药丸居中，左右各留 5pt 命中余量
+    m.windowHeight = 112.0;  // 上下各留 8pt 命中余量
+    return m;
+}

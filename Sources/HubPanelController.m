@@ -792,7 +792,7 @@
     [_background.layer removeAllAnimations];
     [_tintLayer removeAllAnimations];
 
-    // 左侧小条存在时，面板从小条处拉出并紧贴它；关掉小条才用居中弹窗
+    // 左侧把手开着时，面板从左侧抽屉拉出（竖直居中贴着把手）；关掉才用居中弹窗
     BOOL docked = Store.shared.leftHandleEnabled;
     if (docked) {
         [self beginLeftPresentation];

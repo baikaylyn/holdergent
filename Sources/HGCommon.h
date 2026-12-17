@@ -74,6 +74,17 @@ typedef struct {
 /// 角标尺寸的唯一口径：绘制与窗口大小都从这里取，只调 scale 就整体缩放
 HubHandleMetrics HubHandleMetricsForScale(CGFloat scale);
 
+// 左侧抽屉把手（贴屏幕左缘中部的竖向药丸，独立于左下角 L）
+typedef struct {
+    CGFloat pillWidth;     // 药丸宽
+    CGFloat pillHeight;    // 药丸高
+    CGFloat windowWidth;   // 窗口宽（含左右余量，也是命中宽度）
+    CGFloat windowHeight;  // 窗口高（含上下余量，也是命中高度）
+} HubSideHandleMetrics;
+
+/// 左侧抽屉把手的唯一口径：窗口 frame 与药丸绘制都从这里取
+HubSideHandleMetrics HubSideHandleMetricsMake(void);
+
 /// 面板对格子的回调面（HubItemView / HubGridView 与 HubPanelController 之间的约定）
 @protocol HubPanelActions <NSObject>
 - (void)hidePanel;

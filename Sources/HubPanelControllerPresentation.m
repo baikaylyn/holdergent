@@ -13,10 +13,10 @@
     NSSize size = _panel.frame.size;
     HubLog(@"left begin size=%@ visible=%@", NSStringFromSize(size), NSStringFromRect([self screenForPanel].visibleFrame));
     NSRect visible = [self screenForPanel].visibleFrame;
-    // 小条在屏幕左下角，药丸右缘在 8pt；面板左缘再留 10pt 呼吸位。
-    // 抽屉竖直方向跟着小条走（底边对齐），别从屏幕正中窜出来
+    // 左侧把手的药丸贴屏幕左缘中部；面板左缘留 10pt 呼吸位，抽屉与把手竖直居中对齐
     _leftTargetX = NSMinX(visible) + 18.0;
-    CGFloat baseY = NSMinY(visible) + 12.0;
+    CGFloat baseY = round(NSMidY(visible) - size.height / 2.0);
+    baseY = MAX(NSMinY(visible) + 12.0, baseY);
     baseY = MIN(baseY, NSMaxY(visible) - size.height - 12.0);
     _leftBaseY = MAX(NSMinY(visible) + 12.0, baseY);
     _manualGeometry = NO;
@@ -27,9 +27,7 @@
     [_panel orderFrontRegardless];
     [_panel makeKeyAndOrderFront:nil];
     [self layoutForCurrentSize];
-    // 抽屉一露头就把角标淡出：它正好压在面板左下角
-    if (self.onPresentationChange) { self.onPresentationChange(YES); }
-    // 抽屉一露头就把角标淡出：它正好压在面板左下角
+    // 抽屉一露头就把左下角 L 形角标淡出：它正好压在面板左下角
     if (self.onPresentationChange) { self.onPresentationChange(YES); }
 }
 

@@ -31,6 +31,7 @@
         _hotKeyModifiers = (UInt32)(cmdKey | optionKey);
         _doubleTapOptionEnabled = YES;
         _leftHandleEnabled = YES;
+        _cornerHandleEnabled = YES;
         _cornerActivationMode = 0;
         _hotCornerEnabled = YES;
         _handleScale = 1.0;
@@ -99,6 +100,9 @@
     }
     if (root[@"leftHandleEnabled"]) {
         _leftHandleEnabled = [root[@"leftHandleEnabled"] boolValue];
+    }
+    if (root[@"cornerHandleEnabled"]) {
+        _cornerHandleEnabled = [root[@"cornerHandleEnabled"] boolValue];
     }
     if (root[@"cornerActivationMode"]) {
         NSInteger mode = [root[@"cornerActivationMode"] integerValue];
@@ -177,6 +181,7 @@
         @"hotKeyModifiers": @(self.hotKeyModifiers),
         @"doubleTapOptionEnabled": @(self.doubleTapOptionEnabled),
         @"leftHandleEnabled": @(self.leftHandleEnabled),
+        @"cornerHandleEnabled": @(self.cornerHandleEnabled),
         @"cornerActivationMode": @(self.cornerActivationMode),
         @"hotCornerEnabled": @(self.hotCornerEnabled),
         @"handleScale": @(self.handleScale),

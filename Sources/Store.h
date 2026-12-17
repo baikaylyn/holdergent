@@ -25,8 +25,10 @@ typedef NS_ENUM(NSInteger, HubSortMode) {
 @property (nonatomic, assign) UInt32 hotKeyModifiers;
 /// 双击 ⌥ 呼出（无需组合键）
 @property (nonatomic, assign) BOOL doubleTapOptionEnabled;
-/// 左侧把手（拖出抽屉）
+/// 左侧把手（贴屏幕左缘中部，拖出 / 点开抽屉）；与左下角 L 形角标相互独立
 @property (nonatomic, assign) BOOL leftHandleEnabled;
+/// 左下角 L 形角标（点击 / 触发角 / 拖出抽屉）；与左侧把手相互独立
+@property (nonatomic, assign) BOOL cornerHandleEnabled;
 /// 左下角呼出方式：0=点击 L 形角标（默认），1=鼠标滑到左下角（触发角）
 /// 两者在同一物理位置，互斥单选；拖动角标拉抽屉与 ⌥ 缩放不受此值影响
 @property (nonatomic, assign) NSInteger cornerActivationMode;
