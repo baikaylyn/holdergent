@@ -205,12 +205,6 @@ int HUBRenderHandleSheet(NSString *path) {
         HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rh)], "悬停态与常态不同");
         HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rb)], "1.6 档与 1.0 档不同");
 
-        // 异形命中：两臂上命中把手，臂外透明区返回 nil 穿透
-        HUB_CHECK([normal hitTest:NSMakePoint(4, 50)] != nil, "竖直臂上命中把手");
-        HUB_CHECK([normal hitTest:NSMakePoint(50, 4)] != nil, "水平臂上命中把手");
-        HUB_CHECK([normal hitTest:NSMakePoint(50, 50)] == nil, "臂外透明区穿透不拦截");
-        HUB_CHECK([normal hitTest:NSMakePoint(100, 100)] == nil, "角内远端穿透不拦截");
-
         if (path.length > 0) {
             CGFloat W = 540, H = 220;
             NSView *canvas = [[HUBSheetCanvas alloc] initWithFrame:NSMakeRect(0, 0, W, H)];

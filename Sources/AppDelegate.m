@@ -47,9 +47,12 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     // 当前录制面板编辑的条目：nil 表示编辑全局呼出热键
     NSString *_hotKeyEditItemID;
     NSDictionary *_hotKeyEditItem;
-    // 每块屏一个把手：key 是 NSScreen 的 displayNumber
-    NSMutableDictionary<NSNumber *, NSPanel *> *_handlePanels;
-    NSMutableDictionary<NSNumber *, LeftHandleView *> *_handleViews;
+    // 每块屏一组把手：key 是 NSScreen 的 displayNumber
+    // 全集面板（展示 + 两条热区）用于显隐 / 透明度遍历；展示面板恒全穿透，鼠标只落在两条窄热区上
+    NSMutableDictionary<NSNumber *, NSArray<NSPanel *> *> *_handlePanels;
+    NSMutableDictionary<NSNumber *, NSArray<LeftHandleView *> *> *_handleViews;
+    NSMutableDictionary<NSNumber *, NSArray<NSPanel *> *> *_zonePanels;
+    NSMutableDictionary<NSNumber *, NSArray<LeftHandleView *> *> *_zoneViews;
     id _globalMonitor;
     id _localKeyMonitor;
     id _screenObserver;
@@ -140,8 +143,10 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
             // 左边界之外（面板 x=14，角标 x=0..120），全局监听会和角标的 mouseDown
             // 抢同一次点击，导致刚弹出就被 hideIfVisible 收掉。
             NSPoint point = [NSEvent mouseLocation];
-            for (NSPanel *handlePanel in strongSelf->_handlePanels.allValues) {
-                if (NSPointInRect(point, handlePanel.frame)) { return; }
+            for (NSArray<NSPanel *> *zones in strongSelf->_zonePanels.allValues) {
+                for (NSPanel *zonePanel in zones) {
+                    if (NSPointInRect(point, zonePanel.frame)) { return; }
+                }
             }
             [strongSelf->_panel hideIfVisible];
         }];
@@ -368,6 +373,8 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
 - (void)setupLeftHandle {
     _handlePanels = [NSMutableDictionary dictionary];
     _handleViews = [NSMutableDictionary dictionary];
+    _zonePanels = [NSMutableDictionary dictionary];
+    _zoneViews = [NSMutableDictionary dictionary];
     [self rebuildLeftHandles];
 
     // 插拔显示器 / 改分辨率 / 换主屏后，把手跟着新排列重铺
@@ -383,6 +390,9 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     }];
 }
 
+/// 热区比臂宽出的余量（pt）：窄条热区略粗于描边，便于点中
+static const CGFloat kHandleHotPad = 4.0;
+
 - (NSRect)handleFrameForScreen:(NSScreen *)screen {
     NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
     // L 形角标紧贴所在屏的**物理左下角**（visibleFrame 会被 Dock 预留区顶上去 46pt）
@@ -390,75 +400,128 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     return NSMakeRect(NSMinX(frame), NSMinY(frame), m.box, m.box);
 }
 
-/// 一块屏一个把手：谁被拉，抽屉就从谁的屏上出来
-- (void)buildLeftHandleForScreen:(NSScreen *)screen {
-    NSPanel *handlePanel = [[NSPanel alloc] initWithContentRect:[self handleFrameForScreen:screen]
-                                                      styleMask:NSWindowStyleMaskBorderless
-                                                        backing:NSBackingStoreBuffered
-                                                          defer:NO];
-    handlePanel.opaque = NO;
-    handlePanel.backgroundColor = NSColor.clearColor;
-    handlePanel.hasShadow = NO;
-    handlePanel.level = NSStatusWindowLevel;
-    handlePanel.hidesOnDeactivate = NO;
-    handlePanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
+/// 竖直臂热区：贴左边的窄竖条
+- (NSRect)handleVerticalZoneFrameForScreen:(NSScreen *)screen {
+    NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
+    HubHandleMetrics m = HubHandleMetricsForScale(Store.shared.handleScale);
+    CGFloat vw = m.thickness + 2.0 * kHandleHotPad;
+    return NSMakeRect(NSMinX(frame), NSMinY(frame), vw, m.arm);
+}
+
+/// 水平臂热区：贴底部的窄横条
+- (NSRect)handleHorizontalZoneFrameForScreen:(NSScreen *)screen {
+    NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
+    HubHandleMetrics m = HubHandleMetricsForScale(Store.shared.handleScale);
+    CGFloat hw = m.thickness + 2.0 * kHandleHotPad;
+    return NSMakeRect(NSMinX(frame), NSMinY(frame), m.arm, hw);
+}
+
+- (NSPanel *)makeHandlePanelWithFrame:(NSRect)frame {
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
+                                                styleMask:NSWindowStyleMaskBorderless
+                                                  backing:NSBackingStoreBuffered
+                                                    defer:NO];
+    panel.opaque = NO;
+    panel.backgroundColor = NSColor.clearColor;
+    panel.hasShadow = NO;
+    panel.level = NSStatusWindowLevel;
+    panel.hidesOnDeactivate = NO;
+    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
         | NSWindowCollectionBehaviorFullScreenAuxiliary
         | NSWindowCollectionBehaviorStationary;
-    handlePanel.ignoresMouseEvents = !Store.shared.leftHandleEnabled;
+    return panel;
+}
 
+/// 一块屏一组把手：一个全穿透展示面板（画 L 形）+ 竖 / 横两条窄热区面板（接鼠标）。
+/// 窗口矩形只覆盖两条臂，臂外没有窗口，从根上不挡左下角桌面 / Dock 的点击。
+- (void)buildLeftHandleForScreen:(NSScreen *)screen {
     __weak typeof(self) weakSelf = self;
     __weak NSScreen *weakScreen = screen;
     HubHandleMetrics metrics = HubHandleMetricsForScale(Store.shared.handleScale);
-    LeftHandleView *view = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, metrics.box, metrics.box)];
-    view.handleScale = Store.shared.handleScale;
-    view.onScaleChange = ^(CGFloat scale) {
-        AppDelegate *strongSelf = weakSelf;
-        if (strongSelf) { [strongSelf applyHandleScale:scale]; }
-    };
-    view.onPull = ^(CGFloat progress) {
-        AppDelegate *strongSelf = weakSelf;
-        if (!strongSelf) { return; }
-        if (progress <= 0.001 && !strongSelf->_panel.isLeftDocked) { return; }
-        [strongSelf->_panel pinToScreen:weakScreen];
-        [strongSelf->_panel setLeftPullProgress:progress];
-    };
-    view.onTap = ^{
-        AppDelegate *strongSelf = weakSelf;
-        if (!strongSelf) { return; }
-        if (Store.shared.cornerActivationMode == 0) {
-            // 点击呼出：从这块屏的左下角浮现；已经开着就收起
-            if (strongSelf->_panel.isVisible) { [strongSelf->_panel hidePanel]; }
-            else { [strongSelf->_panel showFromBottomLeftCorner:weakScreen]; }
-        } else {
-            // 触发角模式：点角标仍按原来的方式切换抽屉
-            [strongSelf->_panel pinToScreen:weakScreen];
-            if (strongSelf->_panel.isLeftDocked) { [strongSelf->_panel retractLeftDrawer]; }
-            else { [strongSelf->_panel presentLeftDrawer]; }
-        }
-    };
-    view.onCommit = ^(BOOL open) {
-        AppDelegate *strongSelf = weakSelf;
-        if (!strongSelf) { return; }
-        [strongSelf->_panel pinToScreen:weakScreen];
-        if (open) { [strongSelf->_panel presentLeftDrawer]; }
-        else { [strongSelf->_panel retractLeftDrawer]; }
-    };
-    view.isOpenProvider = ^BOOL {
-        AppDelegate *strongSelf = weakSelf;
-        return strongSelf ? strongSelf->_panel.isLeftDocked : NO;
-    };
-    handlePanel.contentView = view;
-
+    BOOL enabled = Store.shared.leftHandleEnabled;
     NSNumber *key = HubScreenKey(screen);
-    _handlePanels[key] = handlePanel;
-    _handleViews[key] = view;
 
-    if (Store.shared.leftHandleEnabled) {
-        [handlePanel orderFrontRegardless];
+    // 回调接线：热区视图共用同一套呼出 / 拖拽 / 缩放逻辑
+    void (^wireActions)(LeftHandleView *) = ^(LeftHandleView *v) {
+        v.handleScale = Store.shared.handleScale;
+        v.onScaleChange = ^(CGFloat scale) {
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf applyHandleScale:scale]; }
+        };
+        v.onPull = ^(CGFloat progress) {
+            AppDelegate *strongSelf = weakSelf;
+            if (!strongSelf) { return; }
+            if (progress <= 0.001 && !strongSelf->_panel.isLeftDocked) { return; }
+            [strongSelf->_panel pinToScreen:weakScreen];
+            [strongSelf->_panel setLeftPullProgress:progress];
+        };
+        v.onTap = ^{
+            AppDelegate *strongSelf = weakSelf;
+            if (!strongSelf) { return; }
+            if (Store.shared.cornerActivationMode == 0) {
+                // 点击呼出：从这块屏的左下角浮现；已经开着就收起
+                if (strongSelf->_panel.isVisible) { [strongSelf->_panel hidePanel]; }
+                else { [strongSelf->_panel showFromBottomLeftCorner:weakScreen]; }
+            } else {
+                // 触发角模式：点角标仍按原来的方式切换抽屉
+                [strongSelf->_panel pinToScreen:weakScreen];
+                if (strongSelf->_panel.isLeftDocked) { [strongSelf->_panel retractLeftDrawer]; }
+                else { [strongSelf->_panel presentLeftDrawer]; }
+            }
+        };
+        v.onCommit = ^(BOOL open) {
+            AppDelegate *strongSelf = weakSelf;
+            if (!strongSelf) { return; }
+            [strongSelf->_panel pinToScreen:weakScreen];
+            if (open) { [strongSelf->_panel presentLeftDrawer]; }
+            else { [strongSelf->_panel retractLeftDrawer]; }
+        };
+        v.isOpenProvider = ^BOOL {
+            AppDelegate *strongSelf = weakSelf;
+            return strongSelf ? strongSelf->_panel.isLeftDocked : NO;
+        };
+    };
+
+    // 1) 展示面板：完整 L 形，恒全穿透，只负责绘制与悬停高亮
+    NSPanel *displayPanel = [self makeHandlePanelWithFrame:[self handleFrameForScreen:screen]];
+    displayPanel.ignoresMouseEvents = YES;
+    LeftHandleView *displayView = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, metrics.box, metrics.box)];
+    displayView.handleScale = Store.shared.handleScale;
+    displayView.zoneSegment = 0;
+    wireActions(displayView);
+    displayPanel.contentView = displayView;
+
+    // 2) 竖直臂热区（窄竖条）
+    NSPanel *vPanel = [self makeHandlePanelWithFrame:[self handleVerticalZoneFrameForScreen:screen]];
+    vPanel.ignoresMouseEvents = !enabled;
+    LeftHandleView *vView = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(vPanel.frame), NSHeight(vPanel.frame))];
+    vView.zoneSegment = 1;
+    wireActions(vView);
+    vView.onHoverChange = ^(BOOL hovered) { [displayView setHoveredForTest:hovered]; };
+    vPanel.contentView = vView;
+
+    // 3) 水平臂热区（窄横条）
+    NSPanel *hPanel = [self makeHandlePanelWithFrame:[self handleHorizontalZoneFrameForScreen:screen]];
+    hPanel.ignoresMouseEvents = !enabled;
+    LeftHandleView *hView = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(hPanel.frame), NSHeight(hPanel.frame))];
+    hView.zoneSegment = 2;
+    wireActions(hView);
+    hView.onHoverChange = ^(BOOL hovered) { [displayView setHoveredForTest:hovered]; };
+    hPanel.contentView = hView;
+
+    _handlePanels[key] = @[displayPanel, vPanel, hPanel];
+    _handleViews[key] = @[displayView, vView, hView];
+    _zonePanels[key] = @[vPanel, hPanel];
+    _zoneViews[key] = @[vView, hView];
+
+    if (enabled) {
+        [displayPanel orderFrontRegardless];
+        [vPanel orderFrontRegardless];
+        [hPanel orderFrontRegardless];
     }
 }
 
-/// 角标缩放：改 store 后把所有屏的把手窗口按新尺寸重排（左下角不动）
+/// 角标缩放：改 store 后把所有屏的把手面板按新尺寸重排（左下角不动）
 - (void)applyHandleScale:(CGFloat)scale {
     CGFloat clamped = MAX(0.7, MIN(1.8, scale));
     if (fabs(clamped - Store.shared.handleScale) < 0.005) { return; }
@@ -467,13 +530,19 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     HubHandleMetrics m = HubHandleMetricsForScale(clamped);
     for (NSScreen *screen in [NSScreen screens]) {
         NSNumber *key = HubScreenKey(screen);
-        NSPanel *handlePanel = _handlePanels[key];
-        LeftHandleView *view = _handleViews[key];
-        if (!handlePanel || !view) { continue; }
-        view.handleScale = clamped;
-        [view setFrame:NSMakeRect(0, 0, m.box, m.box)];
-        [handlePanel setFrame:[self handleFrameForScreen:screen] display:YES];
-        [view setNeedsDisplay:YES];
+        NSArray<NSPanel *> *panels = _handlePanels[key];
+        NSArray<LeftHandleView *> *views = _handleViews[key];
+        if (!panels || !views) { continue; }
+        LeftHandleView *displayView = views[0];
+        displayView.handleScale = clamped;
+        [displayView setFrame:NSMakeRect(0, 0, m.box, m.box)];
+        [panels[0] setFrame:[self handleFrameForScreen:screen] display:YES];
+        [panels[1] setFrame:[self handleVerticalZoneFrameForScreen:screen] display:YES];
+        [panels[2] setFrame:[self handleHorizontalZoneFrameForScreen:screen] display:YES];
+        for (LeftHandleView *zv in [views subarrayWithRange:NSMakeRange(1, 2)]) {
+            zv.handleScale = clamped;
+        }
+        [displayView setNeedsDisplay:YES];
     }
 }
 
@@ -485,13 +554,18 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
 - (void)rebuildLeftHandles {
     if (!_handlePanels) { _handlePanels = [NSMutableDictionary dictionary]; }
     if (!_handleViews) { _handleViews = [NSMutableDictionary dictionary]; }
-    for (NSNumber *key in _handlePanels.allKeys) {
-        NSPanel *old = _handlePanels[key];
-        old.contentView = nil;
-        [old orderOut:nil];
+    if (!_zonePanels) { _zonePanels = [NSMutableDictionary dictionary]; }
+    if (!_zoneViews) { _zoneViews = [NSMutableDictionary dictionary]; }
+    for (NSArray<NSPanel *> *oldPanels in _handlePanels.allValues) {
+        for (NSPanel *old in oldPanels) {
+            old.contentView = nil;
+            [old orderOut:nil];
+        }
     }
     [_handlePanels removeAllObjects];
     [_handleViews removeAllObjects];
+    [_zonePanels removeAllObjects];
+    [_zoneViews removeAllObjects];
 
     for (NSScreen *screen in [NSScreen screens]) {
         [self buildLeftHandleForScreen:screen];
@@ -502,15 +576,20 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
 - (void)showHandles:(BOOL)visible animated:(BOOL)animated {
     BOOL interactive = visible && Store.shared.leftHandleEnabled;
     for (NSNumber *key in _handlePanels.allKeys) {
-        NSPanel *handlePanel = _handlePanels[key];
-        handlePanel.ignoresMouseEvents = !interactive;
-        if (animated) {
-            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-                context.duration = 0.12;
-                [(NSWindow *)handlePanel.animator setAlphaValue:(visible ? 1.0 : 0.0)];
-            } completionHandler:nil];
-        } else {
-            handlePanel.alphaValue = (visible ? 1.0 : 0.0);
+        NSArray<NSPanel *> *panels = _handlePanels[key];
+        for (NSPanel *handlePanel in panels) {
+            if (animated) {
+                [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+                    context.duration = 0.12;
+                    [(NSWindow *)handlePanel.animator setAlphaValue:(visible ? 1.0 : 0.0)];
+                } completionHandler:nil];
+            } else {
+                handlePanel.alphaValue = (visible ? 1.0 : 0.0);
+            }
+        }
+        // 只有两条窄热区接收鼠标；展示面板恒全穿透
+        for (NSPanel *zonePanel in _zonePanels[key]) {
+            zonePanel.ignoresMouseEvents = !interactive;
         }
     }
 }
@@ -520,15 +599,22 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     [Store.shared save];
     BOOL on = Store.shared.leftHandleEnabled;
     for (NSNumber *key in _handlePanels.allKeys) {
-        NSPanel *handlePanel = _handlePanels[key];
-        handlePanel.ignoresMouseEvents = !on;
-        _handleViews[key].hidden = !on;
-        handlePanel.alphaValue = (on ? 1.0 : 0.0);
-        if (on) { [handlePanel orderFrontRegardless]; }
+        NSArray<NSPanel *> *panels = _handlePanels[key];
+        NSArray<LeftHandleView *> *views = _handleViews[key];
+        for (NSPanel *handlePanel in panels) {
+            handlePanel.alphaValue = (on ? 1.0 : 0.0);
+            if (on) { [handlePanel orderFrontRegardless]; }
+        }
+        for (LeftHandleView *view in views) { view.hidden = !on; }
+        for (NSPanel *zonePanel in _zonePanels[key]) {
+            zonePanel.ignoresMouseEvents = !on;
+        }
     }
     if (!on) {
         [_panel retractLeftDrawer];
-        for (NSPanel *handlePanel in _handlePanels.allValues) { [handlePanel orderOut:nil]; }
+        for (NSArray<NSPanel *> *panels in _handlePanels.allValues) {
+            for (NSPanel *handlePanel in panels) { [handlePanel orderOut:nil]; }
+        }
     }
     [self rebuildMenu];
 }
