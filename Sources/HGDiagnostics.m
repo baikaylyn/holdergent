@@ -6,6 +6,7 @@
 #import "LeftHandleView.h"
 #import "LeftPillView.h"
 #import "HubContextMenu.h"
+#import "HGUpdate.h"
 
 
 #pragma mark - Self Test（期 0 安全网，只走临时目录，不碰真实 store.json）
@@ -280,6 +281,7 @@ int HUBRenderHandleSheet(NSString *path) {
         HUB_CHECK([HubContextMenuItem separatorItem].isSeparator, "菜单项：分隔项识别");
         HUB_CHECK([cmHotKey.detail isEqualToString:@"⌥⌘↓"], "菜单项：右侧快捷键小字保留");
 
+
         HubContextMenuRowView *cmRowN = [[HubContextMenuRowView alloc] initWithItem:cmNormal];
         HubContextMenuRowView *cmRowH = [[HubContextMenuRowView alloc] initWithItem:cmNormal];
         [cmRowH setHoveredForTest:YES];
@@ -287,6 +289,27 @@ int HUBRenderHandleSheet(NSString *path) {
         NSBitmapImageRep *rcmH = HUBRepFromView(cmRowH, NSMakeSize(260, 32));
         HUB_CHECK(HUBInkRatioAbove(rcmN, 20) > 0.01, "菜单行常态有绘制");
         HUB_CHECK(![HUBSignature(rcmN) isEqualToString:HUBSignature(rcmH)], "菜单行悬停态与常态不同");
+        HubContextMenuItem *cmSub = [HubContextMenuItem submenuItemWithTitle:@"工作空间"
+                                                                       symbol:@"square.grid.2x2"
+                                                                     children:@[cmNormal]];
+        HUB_CHECK(cmSub.submenu.count == 1 && cmSub.handler == nil, "菜单项：分组子菜单项");
+        HubContextMenuItem *cmChecked = [HubContextMenuItem checkItemWithTitle:@"角标大小"
+                                                                         symbol:@"folder"
+                                                                        checked:YES
+                                                                        handler:^{}];
+        HUB_CHECK(cmChecked.showsCheck && cmChecked.isChecked, "菜单项：勾选项标记");
+        HubContextMenuRowView *cmRowSub = [[HubContextMenuRowView alloc] initWithItem:cmSub];
+        [cmRowSub setHoveredForTest:YES];
+        NSBitmapImageRep *rcmSub = HUBRepFromView(cmRowSub, NSMakeSize(260, 32));
+        HUB_CHECK(![HUBSignature(rcmSub) isEqualToString:HUBSignature(rcmH)], "分组行带右箭头与普通行不同");
+        HubContextMenuRowView *cmRowChk = [[HubContextMenuRowView alloc] initWithItem:cmChecked];
+        NSBitmapImageRep *rcmChk = HUBRepFromView(cmRowChk, NSMakeSize(260, 32));
+        HubContextMenuItem *cmUnchecked = [HubContextMenuItem checkItemWithTitle:@"角标大小"
+                                                                           symbol:@"folder"
+                                                                          checked:NO
+                                                                          handler:^{}];
+        NSBitmapImageRep *rcmUnchk = HUBRepFromView([[HubContextMenuRowView alloc] initWithItem:cmUnchecked], NSMakeSize(260, 32));
+        HUB_CHECK(![HUBSignature(rcmChk) isEqualToString:HUBSignature(rcmUnchk)], "勾选/未勾选行观感不同");
 
         HubContextMenuRowView *cmRowD = [[HubContextMenuRowView alloc] initWithItem:cmDanger];
         [cmRowD setHoveredForTest:YES];
@@ -329,6 +352,20 @@ int HUBRenderHandleSheet(NSString *path) {
         cmHeader.detail = @"/Applications/Safari.app";
         NSBitmapImageRep *rcmHeader = HUBRepFromView(cmHeader, NSMakeSize(260, 42));
         HUB_CHECK(HUBInkRatioAbove(rcmHeader, 20) > 0.01, "菜单头部标题与路径有绘制");
+
+        // 强调色圆点（检查更新有新版本时）
+        HubContextMenuItem *cmDotOn = [HubContextMenuItem itemWithTitle:@"检查更新" symbol:@"arrow.down.circle"
+                                                                 detail:@"发现 v1.15.0" destructive:NO handler:^{}];
+        cmDotOn.showsAccentDot = YES;
+        HubContextMenuItem *cmDotOff = [HubContextMenuItem itemWithTitle:@"检查更新" symbol:@"arrow.down.circle"
+                                                                  detail:@"发现 v1.15.0" destructive:NO handler:^{}];
+        HubContextMenuRowView *cmRowDotOn = [[HubContextMenuRowView alloc] initWithItem:cmDotOn];
+        HubContextMenuRowView *cmRowDotOff = [[HubContextMenuRowView alloc] initWithItem:cmDotOff];
+        NSBitmapImageRep *rcmDotOn = HUBRepFromView(cmRowDotOn, NSMakeSize(260, 32));
+        NSBitmapImageRep *rcmDotOff = HUBRepFromView(cmRowDotOff, NSMakeSize(260, 32));
+        HUB_CHECK(![HUBSignature(rcmDotOn) isEqualToString:HUBSignature(rcmDotOff)], "有新版本圆点与普通行观感不同");
+
+        HUB_CHECK([HGUpdate runSelfTest], "更新检查模块自检（版本比较 / 链接解析 / 文案不泄漏来源）");
 
         if (path.length > 0) {
             CGFloat W = 540, H = 220;

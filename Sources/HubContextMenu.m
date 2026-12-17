@@ -65,6 +65,9 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
 @property (nonatomic, copy, readwrite) NSString *detail;
 @property (nonatomic, assign, readwrite, getter=isDestructive) BOOL destructive;
 @property (nonatomic, assign, readwrite, getter=isSeparator) BOOL separator;
+@property (nonatomic, copy, readwrite) NSArray<HubContextMenuItem *> *submenu;
+@property (nonatomic, assign, readwrite) BOOL showsCheck;
+@property (nonatomic, assign, readwrite, getter=isChecked) BOOL checked;
 @property (nonatomic, copy, readwrite) HubContextMenuHandler handler;
 @end
 
@@ -95,6 +98,24 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
 + (instancetype)disabledItemWithTitle:(NSString *)title symbol:(NSString *)symbol {
     HubContextMenuItem *item = [self itemWithTitle:title symbol:symbol handler:nil];
     item.enabled = NO;
+    return item;
+}
+
++ (instancetype)submenuItemWithTitle:(NSString *)title
+                              symbol:(NSString *)symbol
+                            children:(NSArray<HubContextMenuItem *> *)children {
+    HubContextMenuItem *item = [self itemWithTitle:title symbol:symbol handler:nil];
+    item.submenu = children ?: @[];
+    return item;
+}
+
++ (instancetype)checkItemWithTitle:(NSString *)title
+                            symbol:(NSString *)symbol
+                           checked:(BOOL)checked
+                           handler:(HubContextMenuHandler)handler {
+    HubContextMenuItem *item = [self itemWithTitle:title symbol:symbol handler:handler];
+    item.showsCheck = YES;
+    item.checked = checked;
     return item;
 }
 
@@ -136,6 +157,11 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
     [self setNeedsDisplay:YES];
 }
 
+- (void)setActive:(BOOL)active {
+    _active = active;
+    [self setNeedsDisplay:YES];
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_tracking) { [self removeTrackingArea:_tracking]; }
@@ -161,7 +187,8 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
 
 - (void)mouseUp:(NSEvent *)event {
     HubContextMenuItem *item = self.item;
-    if (!item.enabled || item.isSeparator || !item.handler) { return; }
+    if (!item.enabled || item.isSeparator) { return; }
+    if (!item.handler && item.submenu.count == 0) { return; }
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     if (!NSPointInRect(p, self.bounds)) { return; }
     if (self.onActivate) { self.onActivate(item); }
@@ -172,12 +199,16 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
     if (!item || item.isSeparator) { return; }
     NSRect b = self.bounds;
     BOOL enabled = item.enabled;
-    BOOL hot = _hovered && enabled;
+    BOOL hot = (_hovered || _active) && enabled;
 
     NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, 4.0, 1.0)
                                                         xRadius:7.0 yRadius:7.0];
     if (hot) {
-        [HubCMWhite(0.085) setFill];
+        if (_active && !_hovered) {
+            [[HubCMAccent() colorWithAlphaComponent:0.16] setFill];
+        } else {
+            [HubCMWhite(0.085) setFill];
+        }
         [pill fill];
     }
 
@@ -213,14 +244,42 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
         NSForegroundColorAttributeName: titleColor,
     };
     NSString *title = item.title ?: @"";
-    CGFloat rightPadInRow = 15.0;
-    CGFloat detailW = 0.0;
-    if (item.detail.length > 0) {
-        NSDictionary *dAttrs = @{ NSFontAttributeName: HubCMDetailFont() };
-        detailW = [item.detail sizeWithAttributes:dAttrs].width;
+    CGFloat rightX = NSMaxX(b) - 15.0;
+
+    // 右侧装饰从右往左依次排：子菜单箭头 → 勾选 → 快捷键等小字
+    if (item.submenu.count > 0) {
+        NSImage *chev = HubCMSymbolImage(@"chevron.right", 9.5,
+                                         HubCMWhite(enabled ? 0.32 : 0.16));
+        if (chev) {
+            NSSize cs = chev.size;
+            [chev drawInRect:NSMakeRect(rightX - cs.width, round(NSMidY(b) - cs.height / 2.0), cs.width, cs.height)
+                    fromRect:NSZeroRect
+                   operation:NSCompositingOperationSourceOver
+                    fraction:1.0
+              respectFlipped:YES
+                       hints:nil];
+        }
+        rightX -= 15.0;
     }
+    if (item.showsCheck) {
+        if (item.checked) {
+            NSColor *ckColor = enabled ? HubCMAccent() : [HubCMAccent() colorWithAlphaComponent:0.45];
+            NSImage *ck = HubCMSymbolImage(@"checkmark", 11.0, ckColor);
+            if (ck) {
+                NSSize cs = ck.size;
+                [ck drawInRect:NSMakeRect(rightX - cs.width, round(NSMidY(b) - cs.height / 2.0), cs.width, cs.height)
+                        fromRect:NSZeroRect
+                       operation:NSCompositingOperationSourceOver
+                        fraction:1.0
+                  respectFlipped:YES
+                           hints:nil];
+            }
+        }
+        rightX -= 18.0;
+    }
+
     CGFloat titleX = 40.0;
-    CGFloat titleAvail = NSWidth(b) - titleX - rightPadInRow - (detailW > 0.0 ? detailW + 14.0 : 0.0);
+    CGFloat titleAvail = rightX - titleX;
     if (titleAvail < 20.0) { titleAvail = 20.0; }
     NSSize th = [title sizeWithAttributes:titleAttrs];
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
@@ -230,15 +289,22 @@ static NSImage *HubCMSymbolImage(NSString *name, CGFloat pt, NSColor *color) {
     [title drawInRect:NSMakeRect(titleX, round(NSMidY(b) - th.height / 2.0), titleAvail, th.height)
        withAttributes:tDrawAttrs];
 
+    CGFloat detailLeftX = rightX;
     if (item.detail.length > 0) {
         NSDictionary *dAttrs = @{
             NSFontAttributeName: HubCMDetailFont(),
             NSForegroundColorAttributeName: HubCMWhite(enabled ? 0.45 : 0.22),
         };
         NSSize ds = [item.detail sizeWithAttributes:dAttrs];
-        [item.detail drawAtPoint:NSMakePoint(NSMaxX(b) - rightPadInRow - ds.width,
-                                             round(NSMidY(b) - ds.height / 2.0))
+        detailLeftX = rightX - ds.width;
+        [item.detail drawAtPoint:NSMakePoint(detailLeftX, round(NSMidY(b) - ds.height / 2.0))
                   withAttributes:dAttrs];
+    }
+    if (item.showsAccentDot && enabled) {
+        CGFloat dot = 6.0;
+        NSRect dotRect = NSMakeRect(round(detailLeftX - 12.0), round(NSMidY(b) - dot / 2.0), dot, dot);
+        [HubCMAccent() setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:dotRect] fill];
     }
 }
 
@@ -366,7 +432,9 @@ static NSArray<HubContextMenuItem *> *HubCMNormalizedItems(NSArray<HubContextMen
         if (item.isSeparator) { continue; }
         CGFloat tw = [item.title sizeWithAttributes:tAttrs].width;
         CGFloat dw = item.detail.length > 0 ? [item.detail sizeWithAttributes:dAttrs].width : 0.0;
-        CGFloat w = kHubCMRowInset * 2.0 + 40.0 + tw + (dw > 0.0 ? 14.0 + dw : 0.0) + 15.0;
+        CGFloat extra = (item.submenu.count > 0 ? 15.0 : 0.0) + (item.showsCheck ? 18.0 : 0.0)
+                        + (item.showsAccentDot ? 12.0 : 0.0);
+        CGFloat w = kHubCMRowInset * 2.0 + 40.0 + tw + (dw > 0.0 ? 14.0 + dw : 0.0) + extra + 15.0;
         contentW = MAX(contentW, w);
     }
     CGFloat width = MIN(kHubCMMaxWidth, MAX(kHubCMMinWidth, ceil(contentW)));

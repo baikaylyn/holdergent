@@ -8,11 +8,11 @@
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-1.14.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.15.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
-> 单文件 Objective-C，无第三方依赖，不联网。
+> 单文件 Objective-C，无第三方依赖；只有「检查更新」会联网（静默查版本，确认后下载更新包）。
 
 ---
 
@@ -49,7 +49,8 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 - 每块屏幕物理左下角各一枚 L 形角标，贴边 8pt 粗，可 ⌥ 拖动缩放（0.7–1.8 倍）
 - 左下角呼出方式二选一：**点击 L 角标**（默认）或 **鼠标滑入左下角触发角**（停留 0.18s 生效）
 - 命中后从角落缩放浮现，面板出现时 L 形角标自动淡出（左侧把手保持可见）；按住 `⌃` 可让面板保持常驻
-- 状态栏菜单按「呼出 / 工作空间 / 内容 / 面板 / 呼出与把手 / 更多」分组，设置项收进子菜单
+- 状态栏菜单是自绘深色卡片（与右键菜单同一套视觉）：按「呼出 / 工作空间 / 内容 / 面板 / 呼出与把手 / 更多」分组，分组行右侧带箭头并飞出子面板，当前项带青绿勾选，快捷键以小字展示；失焦自动收起
+- 状态栏「检查更新」：启动后静默查一次（24 小时缓存），有新版本时右侧亮青绿圆点；点一下确认后自动下载 DMG、校验版本、替换 App 并重启，全程不用去网页下载
 
 **分类与内容**
 - 分类可绑定现有文件夹，内容实时跟随磁盘变化（新建 / 删除 App 立刻刷新）
@@ -73,7 +74,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.14.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/holdergent/releases/latest) 下 `HolderGent-1.15.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建与安装
 
@@ -84,7 +85,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 - 源码：`Sources/`（按控制器 / 视图 / 存储 / 事件拆分的多个 Objective-C 文件）
 - 图标：以 `/Applications/HolderGent.app` 的真机 `.icns` 为唯一基准（白底九宫格，左上青绿 `#12A79E` + 中间橙 `#F08A24`；2026-12-14 校准，`assets/AppIcon-1024.png` / `assets/HolderGent.icns` 与真机逐字节一致）。`tools/make_icon.py` 是早期 PIL 绘制脚本，不再作为图标来源
-- 当前版本 **1.14.0（build 29）**，开机自启由 LaunchAgent 托管
+- 当前版本 **1.15.0（build 30）**，开机自启由 LaunchAgent 托管
 - 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录

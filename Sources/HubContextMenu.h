@@ -12,6 +12,10 @@ typedef void (^HubContextMenuHandler)(void);
 @property (nonatomic, assign, readonly, getter=isDestructive) BOOL destructive;
 @property (nonatomic, assign, getter=isEnabled) BOOL enabled;
 @property (nonatomic, assign, readonly, getter=isSeparator) BOOL separator;
+@property (nonatomic, copy, readonly) NSArray<HubContextMenuItem *> *submenu;   // 非空则显示右箭头并作为分组呼出
+@property (nonatomic, assign, readonly) BOOL showsCheck;                         // 显示右侧勾选位
+@property (nonatomic, assign, readonly, getter=isChecked) BOOL checked;
+@property (nonatomic, assign) BOOL showsAccentDot;                               // 右侧小字前亮一枚强调色圆点（有新版本等）
 @property (nonatomic, copy, readonly) HubContextMenuHandler handler;
 
 + (instancetype)itemWithTitle:(NSString *)title
@@ -23,6 +27,13 @@ typedef void (^HubContextMenuHandler)(void);
                   destructive:(BOOL)destructive
                       handler:(HubContextMenuHandler)handler;
 + (instancetype)disabledItemWithTitle:(NSString *)title symbol:(NSString *)symbol;
++ (instancetype)submenuItemWithTitle:(NSString *)title
+                              symbol:(NSString *)symbol
+                            children:(NSArray<HubContextMenuItem *> *)children;
++ (instancetype)checkItemWithTitle:(NSString *)title
+                            symbol:(NSString *)symbol
+                           checked:(BOOL)checked
+                           handler:(HubContextMenuHandler)handler;
 + (instancetype)separatorItem;
 @end
 
@@ -55,6 +66,7 @@ typedef void (^HubContextMenuHandler)(void);
 
 @interface HubContextMenuRowView : NSView
 @property (nonatomic, strong, readonly) HubContextMenuItem *item;
+@property (nonatomic, assign, getter=isActive) BOOL active;   // 对应的飞出子面板正展开：常亮
 @property (nonatomic, copy) void (^onActivate)(HubContextMenuItem *item);
 - (instancetype)initWithItem:(HubContextMenuItem *)item;
 /// 测试专用：强制进入悬停态

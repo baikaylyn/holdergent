@@ -12,6 +12,8 @@
 #import "LeftPillView.h"
 #import "HubTabButton.h"
 #import "HubContextMenu.h"
+#import "HubStatusMenu.h"
+#import "HGUpdate.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface HubPanelController (KeyboardForward)
@@ -35,7 +37,6 @@
 - (void)startHotCornerWatch;
 - (void)applyHandleScale:(CGFloat)scale;
 - (void)toggleCornerHandle;
-- (NSMenuItem *)hgSubmenuItemWithTitle:(NSString *)title items:(NSArray<NSMenuItem *> *)items;
 @end
 static NSNumber *HubScreenKey(NSScreen *screen) {
     NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
@@ -44,6 +45,7 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
 
 @implementation AppDelegate {
     NSStatusItem *_statusItem;
+    NSArray<HubContextMenuItem *> *_statusMenuItems;
     HubPanelController *_panel;
     MouseTap *_mouseTap;
     HotKeyCenter *_hotKeys;
@@ -139,6 +141,7 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
 
     [self setupStatusItem];
     [self setupLeftHandle];
+    [self setupUpdateChecker];
     [self startHotCornerWatch];
 
     // /tmp/holdergent-nohide 存在时不装「点外面即收起」，方便截图/联调
@@ -169,6 +172,10 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
         HubPanelController *panel = strongSelf->_panel;
         if (!panel) { return event; }
         // 自绘右键菜单开着时，键盘事件只服务菜单：Esc 收起，其余吞掉免得误触面板快捷键
+        if ([HubStatusMenu isShowing]) {
+            if (event.keyCode == 53) { [HubStatusMenu dismiss]; }
+            return nil;
+        }
         if ([HubContextMenu isShowing]) {
             if (event.keyCode == 53) { [HubContextMenu dismiss]; }
             return nil;
@@ -242,131 +249,302 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     NSImage *image = [NSImage imageWithSystemSymbolName:@"circle.grid.2x2.fill" accessibilityDescription:@"HolderGent"];
     image.template = YES;
     _statusItem.button.image = image;
+    _statusItem.button.target = self;
+    _statusItem.button.action = @selector(toggleStatusMenu:);
+    _statusItem.menu = nil;
     [self rebuildMenu];
 }
 
-- (NSMenuItem *)hgSubmenuItemWithTitle:(NSString *)title items:(NSArray<NSMenuItem *> *)items {
-    NSMenuItem *root = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
-    NSMenu *submenu = [[NSMenu alloc] initWithTitle:title];
-    for (NSMenuItem *item in items) { [submenu addItem:item]; }
-    root.submenu = submenu;
-    return root;
+- (NSString *)statusHotKeyDisplay {
+    NSString *eq = [self storedHotKeyEquivalent];
+    if (eq.length == 0) { return nil; }
+    NSMutableString *out = [NSMutableString string];
+    NSEventModifierFlags flags = [self storedHotKeyModifierFlags];
+    if (flags & NSEventModifierFlagControl) { [out appendString:@"⌃"]; }
+    if (flags & NSEventModifierFlagOption) { [out appendString:@"⌥"]; }
+    if (flags & NSEventModifierFlagShift) { [out appendString:@"⇧"]; }
+    if (flags & NSEventModifierFlagCommand) { [out appendString:@"⌘"]; }
+    unichar c = [eq characterAtIndex:0];
+    switch (c) {
+        case NSLeftArrowFunctionKey: [out appendString:@"←"]; break;
+        case NSRightArrowFunctionKey: [out appendString:@"→"]; break;
+        case NSUpArrowFunctionKey: [out appendString:@"↑"]; break;
+        case NSDownArrowFunctionKey: [out appendString:@"↓"]; break;
+        case ' ': [out appendString:@"Space"]; break;
+        case '\r': [out appendString:@"↩"]; break;
+        case '\t': [out appendString:@"⇥"]; break;
+        case 27: [out appendString:@"⎋"]; break;
+        default: [out appendString:[eq uppercaseString]]; break;
+    }
+    return out;
 }
 
-- (NSMenuItem *)hgItemWithTitle:(NSString *)title action:(SEL)action target:(id)target key:(NSString *)key state:(BOOL)state {
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key ?: @""];
-    item.target = target;
-    item.state = state ? NSControlStateValueOn : NSControlStateValueOff;
-    return item;
+- (void)toggleStatusMenu:(id)sender {
+    if ([HubStatusMenu isShowing]) { [HubStatusMenu dismiss]; return; }
+    [self rebuildMenu];
+    NSWindow *buttonWindow = _statusItem.button.window;
+    NSRect anchor = buttonWindow ? buttonWindow.frame : NSMakeRect(NSMaxX([NSScreen mainScreen].frame) - 40, 0, 24, 24);
+    Store *store = Store.shared;
+    NSString *wsName = @"";
+    if (store.currentIndex >= 0 && store.currentIndex < (NSInteger)store.workspaces.count) {
+        id name = store.workspaces[store.currentIndex][@"name"];
+        if ([name isKindOfClass:[NSString class]]) { wsName = name; }
+    }
+    NSString *detail = [NSString stringWithFormat:@"当前分类：%@ · 共 %ld 个分类",
+                        wsName.length > 0 ? wsName : @"未命名", (long)store.workspaces.count];
+    [HubStatusMenu toggleAnchoredToWindowFrame:anchor
+                                         items:_statusMenuItems
+                                        header:@"HolderGent"
+                                        detail:detail];
 }
 
 - (void)rebuildMenu {
-    NSMenu *menu = [[NSMenu alloc] init];
+    if ([HubStatusMenu isShowing]) { [HubStatusMenu dismiss]; }
     Store *store = Store.shared;
+    __weak AppDelegate *weakSelf = self;
+    // 自绘菜单动作多数是按 tag 取参数的老方法，这里包一个临时 NSMenuItem 传参
+    NSMenuItem *(^tagSender)(NSInteger) = ^NSMenuItem *(NSInteger tag) {
+        NSMenuItem *proxy = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+        proxy.tag = tag;
+        return proxy;
+    };
+    NSMutableArray<HubContextMenuItem *> *items = [NSMutableArray array];
 
     // ── 呼出 ──
-    NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"呼出面板" action:@selector(togglePanel:) keyEquivalent:[self storedHotKeyEquivalent]];
-    open.keyEquivalentModifierMask = [self storedHotKeyModifierFlags];
-    open.target = self;
-    [menu addItem:open];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"呼出面板"
+                                                symbol:@"macwindow"
+                                                detail:[self statusHotKeyDisplay]
+                                           destructive:NO
+                                               handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf togglePanel:nil]; }
+    }]];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"设置呼出快捷键…" symbol:@"keyboard" handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf editHotKey]; }
+    }]];
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    [menu addItem:[self hgItemWithTitle:@"设置呼出快捷键…" action:@selector(editHotKey) target:self key:@"" state:NO]];
-
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    // ── 工作空间 ▸（切换分类 + 新建分类收进子菜单）──
-    NSMutableArray<NSMenuItem *> *workspaceItems = [NSMutableArray array];
+    // ── 工作空间 ▸ ──
+    NSMutableArray<HubContextMenuItem *> *workspaceItems = [NSMutableArray array];
     NSArray<NSMutableDictionary *> *workspaces = store.workspaces;
     for (NSInteger i = 0; i < (NSInteger)workspaces.count; i++) {
         NSString *name = [workspaces[i][@"name"] isKindOfClass:[NSString class]] ? workspaces[i][@"name"] : @"未命名";
-        NSMenuItem *item = [self hgItemWithTitle:name
-                                         action:@selector(selectWorkspace:)
-                                         target:self
-                                            key:@""
-                                          state:(i == store.currentIndex)];
-        item.tag = i;
-        [workspaceItems addObject:item];
+        NSInteger index = i;
+        [workspaceItems addObject:[HubContextMenuItem checkItemWithTitle:name
+                                                                  symbol:@"folder"
+                                                                 checked:(i == store.currentIndex)
+                                                                 handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf selectWorkspace:tagSender(index)]; }
+        }]];
     }
-    [workspaceItems addObject:[NSMenuItem separatorItem]];
-    [workspaceItems addObject:[self hgItemWithTitle:@"用现有文件夹新建分类…" action:@selector(newFolderWorkspaceAction:) target:_panel key:@"" state:NO]];
-    [workspaceItems addObject:[self hgItemWithTitle:@"新建空分类…" action:@selector(newWorkspaceTapped:) target:_panel key:@"" state:NO]];
-    [menu addItem:[self hgSubmenuItemWithTitle:@"工作空间" items:workspaceItems]];
+    if (workspaceItems.count > 0) { [workspaceItems addObject:[HubContextMenuItem separatorItem]]; }
+    [workspaceItems addObject:[HubContextMenuItem itemWithTitle:@"用现有文件夹新建分类…" symbol:@"folder.badge.plus" handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf->_panel newFolderWorkspaceAction:nil]; }
+    }]];
+    [workspaceItems addObject:[HubContextMenuItem itemWithTitle:@"新建空分类…" symbol:@"plus.rectangle.on.folder" handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf->_panel newWorkspaceTapped:nil]; }
+    }]];
+    [items addObject:[HubContextMenuItem submenuItemWithTitle:@"工作空间"
+                                                      symbol:@"square.grid.2x2"
+                                                    children:workspaceItems]];
 
     // ── 内容操作 ──
-    [menu addItem:[self hgItemWithTitle:@"添加文件或文件夹…" action:@selector(addItems) target:self key:@"" state:NO]];
-    [menu addItem:[self hgItemWithTitle:@"刷新当前分类" action:@selector(forceRefreshContent) target:_panel key:@"r" state:NO]];
-    [menu addItem:[self hgItemWithTitle:@"清空当前工作空间" action:@selector(clearWorkspace) target:self key:@"" state:NO]];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"添加文件或文件夹…" symbol:@"plus" handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf addItems]; }
+    }]];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"刷新当前分类" symbol:@"arrow.clockwise" detail:@"⌘R" destructive:NO handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf->_panel forceRefreshContent]; }
+    }]];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"清空当前工作空间" symbol:@"trash" handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf clearWorkspace]; }
+    }]];
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    // ── 面板 ▸（图标大小 / 自动适配）──
+    // ── 面板 ▸ ──
     NSArray *presets = @[@[@0.8, @"小"], @[@1.0, @"标准"], @[@1.25, @"大"], @[@1.5, @"特大"]];
-    NSMutableArray<NSMenuItem *> *iconSizeItems = [NSMutableArray array];
+    NSMutableArray<HubContextMenuItem *> *iconSizeItems = [NSMutableArray array];
     for (NSArray *pair in presets) {
         CGFloat value = [pair[0] doubleValue];
-        NSMenuItem *entry = [self hgItemWithTitle:pair[1]
-                                           action:@selector(setIconScalePreset:)
-                                           target:self
-                                              key:@""
-                                            state:(fabs(store.iconScale - value) < 0.04)];
-        entry.tag = (NSInteger)llround(value * 100.0);
-        [iconSizeItems addObject:entry];
+        NSInteger tag = (NSInteger)llround(value * 100.0);
+        [iconSizeItems addObject:[HubContextMenuItem checkItemWithTitle:pair[1]
+                                                                  symbol:@"square.grid.3x3"
+                                                                 checked:(fabs(store.iconScale - value) < 0.04)
+                                                                 handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf setIconScalePreset:tagSender(tag)]; }
+        }]];
     }
-    NSMenuItem *iconSizeRoot = [self hgSubmenuItemWithTitle:@"图标大小" items:iconSizeItems];
-    NSMenuItem *autoSize = [self hgItemWithTitle:@"自动适配内容大小" action:@selector(resetPanelSize) target:self key:@"" state:NO];
-    [menu addItem:[self hgSubmenuItemWithTitle:@"面板" items:@[iconSizeRoot, autoSize]]];
+    NSArray<HubContextMenuItem *> *panelItems = @[
+        [HubContextMenuItem submenuItemWithTitle:@"图标大小" symbol:@"resize.up.and.down" children:iconSizeItems],
+        [HubContextMenuItem itemWithTitle:@"自动适配内容大小" symbol:@"arrow.up.left.and.arrow.down.right" handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf resetPanelSize]; }
+        }],
+    ];
+    [items addObject:[HubContextMenuItem submenuItemWithTitle:@"面板" symbol:@"rectangle.grid.1x2" children:panelItems]];
 
-    // ── 呼出与把手 ▸（左侧把手与左下角 L 是两个独立开关）──
-    NSMutableArray<NSMenuItem *> *hookItems = [NSMutableArray array];
-    [hookItems addObject:[self hgItemWithTitle:@"左侧把手（拖出抽屉）" action:@selector(toggleLeftHandle) target:self key:@"" state:store.leftHandleEnabled]];
-    [hookItems addObject:[self hgItemWithTitle:@"左下角 L 形角标" action:@selector(toggleCornerHandle) target:self key:@"" state:store.cornerHandleEnabled]];
-    NSMutableArray<NSMenuItem *> *handleSizeItems = [NSMutableArray array];
+    // ── 呼出与把手 ▸ ──
+    NSMutableArray<HubContextMenuItem *> *handleSizeItems = [NSMutableArray array];
     for (NSArray *pair in presets) {
         CGFloat value = [pair[0] doubleValue];
-        NSMenuItem *entry = [self hgItemWithTitle:pair[1]
-                                           action:@selector(setHandleScalePreset:)
-                                           target:self
-                                              key:@""
-                                            state:(fabs(store.handleScale - value) < 0.06)];
-        entry.tag = (NSInteger)llround(value * 100.0);
-        [handleSizeItems addObject:entry];
+        NSInteger tag = (NSInteger)llround(value * 100.0);
+        [handleSizeItems addObject:[HubContextMenuItem checkItemWithTitle:pair[1]
+                                                                   symbol:@"arrow.up.left.and.arrow.down.right"
+                                                                  checked:(fabs(store.handleScale - value) < 0.06)
+                                                                  handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf setHandleScalePreset:tagSender(tag)]; }
+        }]];
     }
-    [hookItems addObject:[self hgSubmenuItemWithTitle:@"角标大小（⌥ 拖角标也可）" items:handleSizeItems]];
     NSArray *activationModes = @[@[@0, @"点击 L 角标"], @[@1, @"鼠标滑到左下角（触发角）"]];
-    NSMutableArray<NSMenuItem *> *activationItems = [NSMutableArray array];
+    NSMutableArray<HubContextMenuItem *> *activationItems = [NSMutableArray array];
     for (NSArray *pair in activationModes) {
         NSInteger mode = [pair[0] integerValue];
-        NSMenuItem *entry = [self hgItemWithTitle:pair[1]
-                                           action:@selector(setCornerActivationMode:)
-                                           target:self
-                                              key:@""
-                                            state:(store.cornerActivationMode == mode)];
-        entry.tag = mode;
-        [activationItems addObject:entry];
+        [activationItems addObject:[HubContextMenuItem checkItemWithTitle:pair[1]
+                                                                   symbol:@"cursorarrow.click"
+                                                                  checked:(store.cornerActivationMode == mode)
+                                                                  handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf setCornerActivationMode:tagSender(mode)]; }
+        }]];
     }
-    [hookItems addObject:[self hgSubmenuItemWithTitle:@"左下角呼出方式" items:activationItems]];
-    [hookItems addObject:[NSMenuItem separatorItem]];
-    [hookItems addObject:[self hgItemWithTitle:@"长按滚轴中键呼出" action:@selector(toggleMiddleClick) target:self key:@"" state:store.middleClickEnabled]];
-    [hookItems addObject:[self hgItemWithTitle:@"仅按住 ⌥ 时中键生效" action:@selector(toggleRequiresOption) target:self key:@"" state:store.requiresOption]];
-    [hookItems addObject:[self hgItemWithTitle:@"双击 ⌥ 呼出（无需组合键）" action:@selector(toggleDoubleTapOption) target:self key:@"" state:store.doubleTapOptionEnabled]];
-    [menu addItem:[self hgSubmenuItemWithTitle:@"呼出与把手" items:hookItems]];
+    NSMutableArray<HubContextMenuItem *> *hookItems = [NSMutableArray array];
+    [hookItems addObject:[HubContextMenuItem checkItemWithTitle:@"左侧把手（拖出抽屉）" symbol:@"sidebar.left" checked:store.leftHandleEnabled handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf toggleLeftHandle]; }
+    }]];
+    [hookItems addObject:[HubContextMenuItem checkItemWithTitle:@"左下角 L 形角标" symbol:@"square.on.square" checked:store.cornerHandleEnabled handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf toggleCornerHandle]; }
+    }]];
+    [hookItems addObject:[HubContextMenuItem submenuItemWithTitle:@"角标大小（⌥ 拖角标也可）"
+                                                           symbol:@"arrow.up.left.and.arrow.down.right"
+                                                         children:handleSizeItems]];
+    [hookItems addObject:[HubContextMenuItem submenuItemWithTitle:@"左下角呼出方式"
+                                                           symbol:@"cursorarrow.click"
+                                                         children:activationItems]];
+    [hookItems addObject:[HubContextMenuItem separatorItem]];
+    [hookItems addObject:[HubContextMenuItem checkItemWithTitle:@"长按滚轴中键呼出" symbol:@"computermouse" checked:store.middleClickEnabled handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf toggleMiddleClick]; }
+    }]];
+    [hookItems addObject:[HubContextMenuItem checkItemWithTitle:@"仅按住 ⌥ 时中键生效" symbol:@"option" checked:store.requiresOption handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf toggleRequiresOption]; }
+    }]];
+    [hookItems addObject:[HubContextMenuItem checkItemWithTitle:@"双击 ⌥ 呼出（无需组合键）" symbol:@"option" checked:store.doubleTapOptionEnabled handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf toggleDoubleTapOption]; }
+    }]];
+    [items addObject:[HubContextMenuItem submenuItemWithTitle:@"呼出与把手" symbol:@"hand.draw" children:hookItems]];
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    [menu addItem:[NSMenuItem separatorItem]];
+    // ── 检查更新（只谈版本，不暴露仓库信息；有新版本时右侧亮强调色圆点）──
+    HGUpdate *upd = [HGUpdate shared];
+    NSString *updDetail = [NSString stringWithFormat:@"当前 v%@", upd.currentVersion];
+    BOOL updDot = NO;
+    switch (upd.status) {
+        case HGUpdateStatusChecking:      updDetail = @"检查中…"; break;
+        case HGUpdateStatusUpToDate:      updDetail = @"已是最新"; break;
+        case HGUpdateStatusAvailable:
+            updDetail = [NSString stringWithFormat:@"发现 v%@", upd.latestVersion ?: @"新版本"];
+            updDot = YES;
+            break;
+        case HGUpdateStatusFailed:        updDetail = @"检查失败 · 点此重试"; break;
+        case HGUpdateStatusDownloading:
+            updDetail = [NSString stringWithFormat:@"更新中 %.0f%%", upd.progress * 100]; break;
+        case HGUpdateStatusInstalling:    updDetail = @"正在安装…"; break;
+        case HGUpdateStatusInstallFailed: updDetail = @"安装失败 · 点此重试"; break;
+        default: break;
+    }
+    HubContextMenuItem *updItem = [HubContextMenuItem itemWithTitle:@"检查更新"
+                                                             symbol:@"arrow.down.circle"
+                                                             detail:updDetail
+                                                        destructive:NO
+                                                            handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        HGUpdate *u = [HGUpdate shared];
+        switch (u.status) {
+            case HGUpdateStatusAvailable:      [strongSelf confirmAndUpdate:u]; break;
+            case HGUpdateStatusInstallFailed:  [u startUpdate]; break;
+            case HGUpdateStatusChecking:
+            case HGUpdateStatusDownloading:
+            case HGUpdateStatusInstalling:     break;
+            default:                           [u checkNow]; break;
+        }
+    }];
+    updItem.showsAccentDot = updDot;
+    [items addObject:updItem];
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    // ── 更多 ▸（权限 / 数据 / 备份）──
-    NSArray<NSMenuItem *> *moreItems = @[
-        [self hgItemWithTitle:@"辅助功能权限…" action:@selector(openAccessibility) target:self key:@"" state:NO],
-        [self hgItemWithTitle:@"打开数据文件位置" action:@selector(revealStore) target:self key:@"" state:NO],
-        [self hgItemWithTitle:@"导出配置备份…" action:@selector(exportStoreBackup:) target:self key:@"" state:NO],
-        [self hgItemWithTitle:@"从备份导入配置…" action:@selector(importStoreBackup:) target:self key:@"" state:NO],
+    // ── 更多 ▸ ──
+    NSArray<HubContextMenuItem *> *moreItems = @[
+        [HubContextMenuItem itemWithTitle:@"辅助功能权限…" symbol:@"hand.raised" handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf openAccessibility]; }
+        }],
+        [HubContextMenuItem itemWithTitle:@"打开数据文件位置" symbol:@"folder" handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf revealStore]; }
+        }],
+        [HubContextMenuItem itemWithTitle:@"导出配置备份…" symbol:@"square.and.arrow.up" handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf exportStoreBackup:nil]; }
+        }],
+        [HubContextMenuItem itemWithTitle:@"从备份导入配置…" symbol:@"square.and.arrow.down" handler:^{
+            AppDelegate *strongSelf = weakSelf;
+            if (strongSelf) { [strongSelf importStoreBackup:nil]; }
+        }],
     ];
-    [menu addItem:[self hgSubmenuItemWithTitle:@"更多" items:moreItems]];
+    [items addObject:[HubContextMenuItem submenuItemWithTitle:@"更多" symbol:@"ellipsis.circle" children:moreItems]];
+    [items addObject:[HubContextMenuItem separatorItem]];
 
-    [menu addItem:[NSMenuItem separatorItem]];
+    [items addObject:[HubContextMenuItem itemWithTitle:@"退出 HolderGent" symbol:@"power" detail:@"⌘Q" destructive:YES handler:^{
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) { [strongSelf quit]; }
+    }]];
 
-    [menu addItem:[self hgItemWithTitle:@"退出 HolderGent" action:@selector(quit) target:self key:@"q" state:NO]];
+    _statusMenuItems = [items copy];
+}
 
-    _statusItem.menu = menu;
+#pragma mark - 更新检查
+
+- (void)setupUpdateChecker {
+    HGUpdate *upd = [HGUpdate shared];
+    __weak AppDelegate *weakSelf = self;
+    upd.onChange = ^{
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { return; }
+        if ([HubStatusMenu isShowing]) { return; }
+        [strongSelf rebuildMenu];
+    };
+    // 启动后安静查一次：24 小时内查过就直接用缓存，不发请求
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [upd checkIfDue];
+    });
+}
+
+/// 有新版本时的唯一确认：确认后自动下载、替换、重启，不开任何网页
+- (void)confirmAndUpdate:(HGUpdate *)u {
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"更新到 %@？", u.latestVersion ?: @"新版本"];
+    alert.informativeText = [NSString stringWithFormat:
+        @"当前 v%@。点「下载并更新」会自动下载更新包、替换 App 并重新打开，不需要你去网页下载。",
+        u.currentVersion];
+    [alert addButtonWithTitle:@"下载并更新"];
+    [alert addButtonWithTitle:@"取消"];
+    alert.alertStyle = NSAlertStyleInformational;
+    if ([alert runModal] == NSAlertFirstButtonReturn) { [u startUpdate]; }
 }
 
 - (void)setupLeftHandle {
@@ -772,8 +950,8 @@ static BOOL HGControlKeyHeld(void) {
     // 离开即收起只在「触发角」呼出方式下生效；点角标模式维持点外部才关
     if (!Store.shared.cornerHandleEnabled || Store.shared.cornerActivationMode != 1) { return; }
     if (!_panel.isVisible) { return; }
-    // 右键菜单开着时不按「鼠标离开面板」收起：菜单可能伸出面板边界
-    if ([HubContextMenu isShowing]) { return; }
+    // 右键菜单 / 状态栏下拉菜单开着时不按「鼠标离开面板」收起：菜单可能伸出面板边界
+    if ([HubContextMenu isShowing] || [HubStatusMenu isShowing]) { return; }
     // 按住 Control：面板保持常驻，不随鼠标离开收起
     if (HGControlKeyHeld()) { return; }
     // 拖拽文件 / 拖抽屉路过框外时不要抢着关
