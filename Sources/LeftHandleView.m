@@ -27,6 +27,18 @@
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 
+/// 异形命中：只让 L 形两条臂接收鼠标，臂外的透明区域返回 nil 穿透到底层窗口，
+/// 避免整块把手矩形（默认 120×120）挡住左下角桌面 / Dock 的点击。
+- (NSView *)hitTest:(NSPoint)point {
+    NSView *hit = [super hitTest:point];
+    if (!hit) { return nil; }
+    HubHandleMetrics m = HubHandleMetricsForScale(self.handleScale > 0 ? self.handleScale : 1.0);
+    CGFloat half = m.thickness / 2.0 + 4.0;   // 命中半宽，略宽于描边便于点中
+    BOOL onVertical   = (point.x <= half) && (point.y >= 0) && (point.y <= m.arm);
+    BOOL onHorizontal = (point.y <= half) && (point.x >= 0) && (point.x <= m.arm);
+    return (onVertical || onHorizontal) ? self : nil;
+}
+
 - (void)setHoveredForTest:(BOOL)hovered {
     _hovered = hovered;
     [self setNeedsDisplay:YES];
