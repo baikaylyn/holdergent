@@ -205,6 +205,24 @@ int HUBRenderHandleSheet(NSString *path) {
         HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rh)], "悬停态与常态不同");
         HUB_CHECK(![HUBSignature(rn) isEqualToString:HUBSignature(rb)], "1.6 档与 1.0 档不同");
 
+        // 热区几何：窄条尺寸来自公共度量，比描边略宽便于点中
+        HUB_CHECK(m10.zoneThick == m10.thickness + 8.0, "热条厚度 = 臂粗 + 8pt");
+        HUB_CHECK(m10.zoneThick > m10.thickness, "热条比描边宽便于点中");
+        HUB_CHECK(m10.arm >= m10.zoneThick, "臂长不短于热条厚度");
+
+        // 段绘制隔离：竖 / 横热区视图透明不绘制，墨量应接近 0
+        LeftHandleView *vZone = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, m10.zoneThick, m10.arm)];
+        vZone.handleScale = 1.0;
+        vZone.zoneSegment = 1;
+        NSBitmapImageRep *rvz = HUBRepFromView(vZone, NSMakeSize(m10.zoneThick, m10.arm));
+        HUB_CHECK(HUBInkRatioAbove(rvz, 20) < 0.01, "竖直热区视图透明不绘制");
+
+        LeftHandleView *hZone = [[LeftHandleView alloc] initWithFrame:NSMakeRect(0, 0, m10.arm, m10.zoneThick)];
+        hZone.handleScale = 1.0;
+        hZone.zoneSegment = 2;
+        NSBitmapImageRep *rhz = HUBRepFromView(hZone, NSMakeSize(m10.arm, m10.zoneThick));
+        HUB_CHECK(HUBInkRatioAbove(rhz, 20) < 0.01, "水平热区视图透明不绘制");
+
         if (path.length > 0) {
             CGFloat W = 540, H = 220;
             NSView *canvas = [[HUBSheetCanvas alloc] initWithFrame:NSMakeRect(0, 0, W, H)];

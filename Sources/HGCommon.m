@@ -262,5 +262,6 @@ HubHandleMetrics HubHandleMetricsForScale(CGFloat scale) {
     m.thickness = MAX(5.0, round(8.0 * s));
     m.arm = MAX(56.0, round(104.0 * s));
     m.box = m.thickness + m.arm + 8.0;
+    m.zoneThick = m.thickness + 8.0;   // 热区余量左右各 4pt
     return m;
 }

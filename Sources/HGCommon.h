@@ -67,7 +67,8 @@ NSString *HubHotKeyDisplayString(UInt32 keyCode, UInt32 modifiers);
 typedef struct {
     CGFloat thickness;   // 臂粗
     CGFloat arm;         // 臂长（角 → 末端中心）
-    CGFloat box;         // 窗口边长
+    CGFloat box;         // 展示窗口边长
+    CGFloat zoneThick;  // 窄热条宽度（竖条宽 / 横条高），比描边略宽便于点中
 } HubHandleMetrics;
 
 /// 角标尺寸的唯一口径：绘制与窗口大小都从这里取，只调 scale 就整体缩放

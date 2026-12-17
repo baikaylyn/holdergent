@@ -80,7 +80,7 @@ HolderGent 在屏幕左下角放一枚小角标，点一下（或把鼠标滑进
 
 - 源码：`Sources/`（按控制器 / 视图 / 存储 / 事件拆分的多个 Objective-C 文件）
 - 图标：以 `/Applications/HolderGent.app` 的真机 `.icns` 为唯一基准（白底九宫格，左上青绿 `#12A79E` + 中间橙 `#F08A24`；2026-12-14 校准，`assets/AppIcon-1024.png` / `assets/HolderGent.icns` 与真机逐字节一致）。`tools/make_icon.py` 是早期 PIL 绘制脚本，不再作为图标来源
-- 当前版本 **1.12.2（build 26）**，开机自启由 LaunchAgent 托管
+- 当前版本 **1.12.2（build 27）**，开机自启由 LaunchAgent 托管
 - 签名：ad-hoc（`codesign -s -`）。首次打开可能被 Gatekeeper 拦截，右键「打开」即可
 
 ## 目录

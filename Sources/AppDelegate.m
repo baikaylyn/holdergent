@@ -390,9 +390,6 @@ static NSNumber *HubScreenKey(NSScreen *screen) {
     }];
 }
 
-/// 热区比臂宽出的余量（pt）：窄条热区略粗于描边，便于点中
-static const CGFloat kHandleHotPad = 4.0;
-
 - (NSRect)handleFrameForScreen:(NSScreen *)screen {
     NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
     // L 形角标紧贴所在屏的**物理左下角**（visibleFrame 会被 Dock 预留区顶上去 46pt）
@@ -404,16 +401,14 @@ static const CGFloat kHandleHotPad = 4.0;
 - (NSRect)handleVerticalZoneFrameForScreen:(NSScreen *)screen {
     NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
     HubHandleMetrics m = HubHandleMetricsForScale(Store.shared.handleScale);
-    CGFloat vw = m.thickness + 2.0 * kHandleHotPad;
-    return NSMakeRect(NSMinX(frame), NSMinY(frame), vw, m.arm);
+    return NSMakeRect(NSMinX(frame), NSMinY(frame), m.zoneThick, m.arm);
 }
 
 /// 水平臂热区：贴底部的窄横条
 - (NSRect)handleHorizontalZoneFrameForScreen:(NSScreen *)screen {
     NSRect frame = screen ? screen.frame : NSMakeRect(0, 0, 1440, 900);
     HubHandleMetrics m = HubHandleMetricsForScale(Store.shared.handleScale);
-    CGFloat hw = m.thickness + 2.0 * kHandleHotPad;
-    return NSMakeRect(NSMinX(frame), NSMinY(frame), m.arm, hw);
+    return NSMakeRect(NSMinX(frame), NSMinY(frame), m.arm, m.zoneThick);
 }
 
 - (NSPanel *)makeHandlePanelWithFrame:(NSRect)frame {
@@ -537,11 +532,14 @@ static const CGFloat kHandleHotPad = 4.0;
         displayView.handleScale = clamped;
         [displayView setFrame:NSMakeRect(0, 0, m.box, m.box)];
         [panels[0] setFrame:[self handleFrameForScreen:screen] display:YES];
-        [panels[1] setFrame:[self handleVerticalZoneFrameForScreen:screen] display:YES];
-        [panels[2] setFrame:[self handleHorizontalZoneFrameForScreen:screen] display:YES];
-        for (LeftHandleView *zv in [views subarrayWithRange:NSMakeRange(1, 2)]) {
-            zv.handleScale = clamped;
-        }
+        NSRect vf = [self handleVerticalZoneFrameForScreen:screen];
+        NSRect hf = [self handleHorizontalZoneFrameForScreen:screen];
+        [panels[1] setFrame:vf display:YES];
+        [panels[2] setFrame:hf display:YES];
+        views[1].handleScale = clamped;
+        [views[1] setFrame:NSMakeRect(0, 0, NSWidth(vf), NSHeight(vf))];
+        views[2].handleScale = clamped;
+        [views[2] setFrame:NSMakeRect(0, 0, NSWidth(hf), NSHeight(hf))];
         [displayView setNeedsDisplay:YES];
     }
 }
