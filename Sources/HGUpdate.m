@@ -7,9 +7,9 @@
 #import "HGUpdate.h"
 #import <AppKit/AppKit.h>
 
-// 不用 api.github.com：未登录的 API 是按出口 IP 算 60 次/小时的，家宽、公司网、公共 WiFi
-// 很容易被人先把额度用完（实测本机直接 403 rate limited）。
-// /releases/latest 是普通网页跳转，不受这个限制，落到 /releases/tag/vX 就能拿到版本号。
+// 优先走 api.github.com（不跟随 github.com 网页跳转，部分网络 github.com 不可达时仍可用），
+// 拿不到再退回 /releases/latest 网页跳转；未登录 API 有 60 次/小时额度限制，所以结果缓存 24 小时。
+static NSString *const kHGReleaseAPIURL = @"https://api.github.com/repos/baikaylyn/holdergent/releases/latest";
 static NSString *const kHGReleaseLatestURL = @"https://github.com/baikaylyn/holdergent/releases/latest";
 static NSString *const kHGUpdateCacheKey = @"HGUpdateCache";     // {version, url, at}
 
@@ -197,6 +197,34 @@ static NSString *const kHGUpdateCacheKey = @"HGUpdateCache";     // {version, ur
     return @{@"version": [self normalize:tag], @"url": url};
 }
 
+/// API 返回：{version, url(browser), apiURL(资产 API 地址，下载时带 Accept: application/octet-stream)}
++ (NSDictionary<NSString *, NSString *> *)parseAPIReleaseData:(NSData *)data {
+    if (!data.length) return nil;
+    NSDictionary *j = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![j isKindOfClass:[NSDictionary class]]) return nil;
+    NSString *tag = j[@"tag_name"];
+    if (![tag isKindOfClass:[NSString class]] || !tag.length) return nil;
+    NSString *browser = [j[@"html_url"] isKindOfClass:[NSString class]] ? j[@"html_url"] : @"";
+    NSString *apiURL = nil;
+    NSArray *assets = j[@"assets"];
+    if ([assets isKindOfClass:[NSArray class]]) {
+        for (NSDictionary *a in assets) {
+            if (![a isKindOfClass:[NSDictionary class]]) continue;
+            NSString *name = a[@"name"], *au = a[@"url"], *dl = a[@"browser_download_url"];
+            if ([name isKindOfClass:[NSString class]] && [name.lowercaseString hasSuffix:@".dmg"]) {
+                if ([au isKindOfClass:[NSString class]] && au.length) { apiURL = au; }
+                if ([dl isKindOfClass:[NSString class]] && dl.length && !browser.length) { browser = dl; }
+                if (apiURL) { break; }
+            }
+        }
+    }
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    out[@"version"] = [self normalize:tag] ?: @"";
+    out[@"url"] = browser ?: @"";
+    if (apiURL) { out[@"apiURL"] = apiURL; }
+    return out.count ? out : nil;
+}
+
 #pragma mark - 检查
 
 - (void)checkIfDue {
@@ -214,6 +242,47 @@ static NSString *const kHGUpdateCacheKey = @"HGUpdateCache";     // {version, ur
     [self notifyChange];
 
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:
+                                [NSURL URLWithString:kHGReleaseAPIURL]];
+    req.timeoutInterval = 12;
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [req setValue:[NSString stringWithFormat:@"HolderGent/%@", self.currentVersion]
+        forHTTPHeaderField:@"User-Agent"];
+
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [_session dataTaskWithRequest:req
+        completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2) return;
+        NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
+        NSDictionary *parsed = (!err && code == 200) ? [HGUpdate parseAPIReleaseData:data] : nil;
+        NSString *version = parsed[@"version"];
+        if (!version.length) {
+            // API 不可用（限流 / 网络）→ 退回 releases/latest 网页跳转
+            dispatch_async(dispatch_get_main_queue(), ^{ [self2 legacyCheckNow]; });
+            return;
+        }
+        NSString *tag = [@"v" stringByAppendingString:version];
+        NSString *dl = parsed[@"apiURL"];
+        if (!dl.length) {
+            NSURL *asset = [HGUpdate assetURLForTag:tag version:version];
+            dl = asset.absoluteString ?: (parsed[@"url"] ?: @"");
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self2->_latestVersion = version;
+            self2->_latestTag = tag;
+            self2->_downloadURL = dl;
+            self2->_status = [HGUpdate isVersion:version newerThan:self2.currentVersion]
+                ? HGUpdateStatusAvailable : HGUpdateStatusUpToDate;
+            [self2 saveCache];
+            [self2 notifyChange];
+        });
+    }];
+    [task resume];
+}
+
+/// 兜底：跟随 /releases/latest 跳转到 /releases/tag/vX 取版本号
+- (void)legacyCheckNow {
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:
                                 [NSURL URLWithString:kHGReleaseLatestURL]];
     req.timeoutInterval = 12;
     [req setValue:@"text/html" forHTTPHeaderField:@"Accept"];
@@ -225,15 +294,12 @@ static NSString *const kHGUpdateCacheKey = @"HGUpdateCache";     // {version, ur
         completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         __strong typeof(weakSelf) self2 = weakSelf;
         if (!self2) return;
-
-        // 跟着跳转走到 /releases/tag/vX，版本号就是路径最后一段
         NSString *version = nil;
         NSURL *finalURL = resp.URL;
         NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
         if (!err && code == 200) {
             version = [HGUpdate versionFromReleasePath:finalURL.path];
         }
-
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!version.length) {
                 self2->_status = HGUpdateStatusFailed;
@@ -310,8 +376,19 @@ static NSString *MGSizeText(long long bytes) {
     if (_status == HGUpdateStatusDownloading || _status == HGUpdateStatusInstalling) return;
     if (!_latestVersion.length) return;
 
-    NSURL *asset = [HGUpdate assetURLForTag:_latestTag ?: [@"v" stringByAppendingString:_latestVersion]
-                                    version:_latestVersion];
+    NSURL *asset = nil;
+    if (_downloadURL.length) {
+        NSURL *u = [NSURL URLWithString:_downloadURL];
+        NSString *host = u.host.lowercaseString ?: @"";
+        if ([host isEqualToString:@"api.github.com"] ||
+            [[u.path.lowercaseString lastPathComponent] hasSuffix:@".dmg"]) {
+            asset = u;
+        }
+    }
+    if (!asset) {
+        asset = [HGUpdate assetURLForTag:_latestTag ?: [@"v" stringByAppendingString:_latestVersion]
+                                version:_latestVersion];
+    }
     if (!asset) {
         [self failWith:@"更新包地址不合法"];
         return;
@@ -327,6 +404,10 @@ static NSString *MGSizeText(long long bytes) {
     req.timeoutInterval = 60;
     [req setValue:[NSString stringWithFormat:@"HolderGent/%@", self.currentVersion]
         forHTTPHeaderField:@"User-Agent"];
+    if ([asset.host.lowercaseString isEqualToString:@"api.github.com"]) {
+        // 资产 API 地址返回 302 到下载域名，带 octet-stream 才直接给文件
+        [req setValue:@"application/octet-stream" forHTTPHeaderField:@"Accept"];
+    }
 
     if (!_dlSession) {
         NSOperationQueue *q = [[NSOperationQueue alloc] init];
@@ -336,6 +417,17 @@ static NSString *MGSizeText(long long bytes) {
                                                  delegate:self delegateQueue:q];
     }
     [[_dlSession downloadTaskWithRequest:req] resume];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+        willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+        newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
+    NSMutableURLRequest *next = [request mutableCopy];
+    if ([task.originalRequest.URL.host.lowercaseString isEqualToString:@"api.github.com"]) {
+        [next setValue:@"application/octet-stream" forHTTPHeaderField:@"Accept"];
+    }
+    completionHandler(next);
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
@@ -538,6 +630,17 @@ didCompleteWithError:(NSError *)error {
     BOOL p3ok = ([self parseReleaseData:[@"not json" dataUsingEncoding:NSUTF8StringEncoding]] == nil);
     if (!p3ok) ok = NO;
     [log appendFormat:@"  %@ 坏 JSON 返回 nil\n", p3ok ? @"✓" : @"✗"];
+
+    NSString *apiGood = @"{\"tag_name\":\"v1.15.1\",\"html_url\":\"https://example.com/r\","
+                        @"\"assets\":[{\"name\":\"HolderGent-1.15.1.dmg\","
+                        @"\"url\":\"https://api.github.com/repos/x/releases/assets/1\","
+                        @"\"browser_download_url\":\"https://example.com/HolderGent-1.15.1.dmg\"}]}";
+    NSDictionary *p4 = [self parseAPIReleaseData:[apiGood dataUsingEncoding:NSUTF8StringEncoding]];
+    BOOL p4ok = [p4[@"version"] isEqualToString:@"1.15.1"] &&
+                [p4[@"apiURL"] isEqualToString:@"https://api.github.com/repos/x/releases/assets/1"];
+    if (!p4ok) ok = NO;
+    [log appendFormat:@"  %@ API 解析：版本 %@，资产接口 %@\n", p4ok ? @"✓" : @"✗",
+                      p4[@"version"] ?: @"nil", p4[@"apiURL"] ?: @"nil"];
 
     // 跳转路径解析
     struct { const char *path; const char *want; } paths[] = {

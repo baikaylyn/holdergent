@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.1 — 2026-12-17
+
+**检查更新优先走 GitHub API（修复 github.com 不可达网络下检查失败）**
+- `HGUpdate` 的版本检查改为先请求 `api.github.com/repos/baikaylyn/holdergent/releases/latest`，解析 tag 与 `.dmg` 资产接口地址；API 不可用（限流 / 断网）再回退旧的 `/releases/latest` 网页跳转
+- 下载更新包时若为 API 资产地址，自动带 `Accept: application/octet-stream`（含重定向请求），走 `objects.githubusercontent.com` / `release-assets.githubusercontent.com` 下载，不依赖 github.com 直连
+- 自检补 API 响应解析（版本 + 资产接口）断言，自检 93 项 PASS
+
 ## 1.15.0 — 2026-12-17
 
 **状态栏菜单升级为 ClearGent 风格自绘深色卡片**
